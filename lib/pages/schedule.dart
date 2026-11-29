@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:core';
 
 import 'package:event_bus/event_bus.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '/data.dart';
 import '/widget/bars.dart';
@@ -452,21 +452,19 @@ class _Grid extends StatelessWidget {
                     Text(
                       title,
                       textAlign: TextAlign.center,
+                      maxLines: 4, // 最多显示两行
+                      overflow: TextOverflow.ellipsis,
                       softWrap: true,
                       style: style,
                     ),
                     SizedBox(
                       height: 10,
                     ),
-                    Column(
-                      children: [
-                        Text(
-                          classroomNumber,
-                          textAlign: TextAlign.center,
-                          softWrap: true,
-                          style: style,
-                        ),
-                      ],
+                    Text(
+                      classroomNumber,
+                      textAlign: TextAlign.center,
+                      softWrap: true,
+                      style: style,
                     ),
                   ],
                 )),

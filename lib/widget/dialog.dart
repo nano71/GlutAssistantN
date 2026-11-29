@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:glutassistantn/type/teachingPlan.dart';
 import 'package:glutassistantn/widget/lists.dart';
 import 'package:http/http.dart';
@@ -340,7 +340,7 @@ showCaptchaDialog(BuildContext context, Function callback) async {
 
 _CourseInfoDialogContent(String title, List<String> infos, String teacher, String position) {
   return Container(
-    padding: EdgeInsets.fromLTRB(8, 8, 8, 8),
+    padding: EdgeInsets.fromLTRB(8, 8, 0, 0),
     margin: EdgeInsets.fromLTRB(8, 0, 8, 8),
     decoration: BoxDecoration(
       color: randomColors(),
@@ -348,14 +348,19 @@ _CourseInfoDialogContent(String title, List<String> infos, String teacher, Strin
         Radius.circular(12.0),
       ),
     ),
-    height: 160,
     child: Stack(
       children: [
-        Align(
-          alignment: Alignment.bottomRight,
+        Positioned(
+          right: -8,
+          bottom: 0,
           child: Text(
             title[0],
-            style: TextStyle(fontSize: 128, color: Color(0x66f1f1f1)),
+            style: TextStyle(
+              fontSize: 128,
+              height: 1,
+              leadingDistribution: TextLeadingDistribution.even,
+              color: Color(0x66f1f1f1),
+            ),
           ),
         ),
         Column(
@@ -391,6 +396,7 @@ _CourseInfoDialogContent(String title, List<String> infos, String teacher, Strin
               "课节: " + infos[2],
               style: TextStyle(color: Colors.white),
             ),
+            SizedBox(height: 8,)
           ],
         ),
       ],

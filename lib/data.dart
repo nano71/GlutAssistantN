@@ -2,7 +2,7 @@ import 'dart:math';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:event_bus/event_bus.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:glutassistantn/type/classroom.dart';
 import 'package:glutassistantn/type/course.dart';
@@ -73,6 +73,7 @@ class AppData {
   static bool showScheduleChange = false;
   static bool showLessonTimeInList = false;
   static bool showDayByWeekDay = false;
+  static bool usePersonalScheduleData = false;
   static String studentName = "";
   static String password = "";
   static String studentId = "";
@@ -114,6 +115,7 @@ class AppData {
     "showLessonTimeInList": "0",
     "showDayByWeekDay": "0",
     "showScheduleChange": "0",
+    "usePersonalScheduleData": "0",
     "newVersion": "",
     "newBody": "",
     "newTime": "",

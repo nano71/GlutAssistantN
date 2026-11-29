@@ -298,6 +298,10 @@ Future<void> readConfig() async {
             AppData.showScheduleChange = parseBool(value);
             break;
 
+            case "usePersonalScheduleData":
+            AppData.usePersonalScheduleData = parseBool(value);
+            break;
+
           case "showLessonTimeInList":
             AppData.showLessonTimeInList = parseBool(value);
             break;

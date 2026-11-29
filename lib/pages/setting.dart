@@ -1,11 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:glutassistantn/common/log.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:restart_app/restart_app.dart';
 
 import '/common/io.dart';
 import '/common/style.dart';
-import '/custom/expansionTile.dart' as CustomExpansionTile;
 import '/pages/timeManager.dart';
 import '/widget/bars.dart';
 import '../config.dart';
@@ -136,7 +135,7 @@ class _SettingPageState extends State<SettingPage> with WidgetsBindingObserver {
                                   Navigator.pushAndRemoveUntil(
                                     context,
                                     AppRouter(Layout()),
-                                    (route) => false,
+                                        (route) => false,
                                   );
                                 },
                               );
@@ -298,6 +297,46 @@ class _SettingPageState extends State<SettingPage> with WidgetsBindingObserver {
                             },
                           );
                         })),
+                        ColumnGap(),
+                        _SettingItem(Remix.cloud_line, "数据来源", Builder(builder: (BuildContext context) {
+                          return DropdownButton<bool>(
+                            icon: Icon(
+                              Remix.arrow_down_s_line,
+                              size: 18,
+                            ),
+                            enableFeedback: true,
+                            // style: TextStyle(color: readColor()),
+                            iconEnabledColor: readColor(),
+                            elevation: 0,
+                            hint: Text(
+                              AppData.usePersonalScheduleData ? "个人课表" : "班级课表",
+                              style: TextStyle(color: readColor(), fontSize: 14),
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                  child: Text(
+                                    "个人课表",
+                                    style: TextStyle(fontSize: 14),
+                                  ),
+                                  value: true),
+                              DropdownMenuItem(
+                                  child: Text(
+                                    "班级课表",
+                                    style: TextStyle(fontSize: 14),
+                                  ),
+                                  value: false)
+                            ],
+                            underline: Container(height: 0),
+                            onChanged: (value) {
+                              setState(() {
+                                AppData.usePersonalScheduleData = value!;
+                              });
+                              writeConfig();
+                              ScaffoldMessenger.of(context).removeCurrentSnackBar();
+                              ScaffoldMessenger.of(context).showSnackBar(CustomSnackBar(1, "记得刷新一下课表噢!", 1));
+                            },
+                          );
+                        })),
                       ]),
                     ),
                     ColumnGap(16),
@@ -308,7 +347,8 @@ class _SettingPageState extends State<SettingPage> with WidgetsBindingObserver {
                             onTap: () {
                               Navigator.of(context).push(MaterialPageRoute(builder: (context) => TimeManagePage()));
                             },
-                            child: LinkItem(Remix.timer_line, EdgeInsets.fromLTRB(16, 14, 0, 14), "课节时间", readColor()),
+                            child: LinkItem(
+                                Remix.timer_line, EdgeInsets.fromLTRB(16, 14, 0, 14), "课节时间", readColor()),
                           ),
                           ColumnGap(),
                           InkWell(
@@ -317,7 +357,8 @@ class _SettingPageState extends State<SettingPage> with WidgetsBindingObserver {
                               ScaffoldMessenger.of(context).showSnackBar(CustomSnackBar(2, "准备文件中...", 4));
                               Log.shareLogFile();
                             },
-                            child: LinkItem(Remix.bug_line, EdgeInsets.fromLTRB(16, 14, 0, 14), "导出日志", readColor()),
+                            child: LinkItem(
+                                Remix.bug_line, EdgeInsets.fromLTRB(16, 14, 0, 14), "导出日志", readColor()),
                           ),
                           ColumnGap(),
                           // InkWell(
@@ -326,54 +367,68 @@ class _SettingPageState extends State<SettingPage> with WidgetsBindingObserver {
                           //   },
                           //   child: mineItem(Remix.edit_box_line, EdgeInsets.fromLTRB(16, 14, 0, 14), "课程管理", readColor()),
                           // ),
-                          CustomExpansionTile.ExpansionTile(
-                            onExpansionChanged: (e) {
-                              setState(() {
-                                isExpanded = !isExpanded;
-                              });
-                            },
-                            collapsedIconColor: Colors.black45,
-                            iconColor: Colors.redAccent,
-                            tilePadding: EdgeInsets.fromLTRB(0, 0, 0, 0),
-                            title: Row(
-                              children: [
-                                Icon(isExpanded ? Remix.alarm_warning_line : Remix.delete_bin_2_line,
-                                    color: isExpanded ? Colors.redAccent : readColor()),
-                                Container(
-                                  padding: EdgeInsets.fromLTRB(16, 14, 0, 14),
-                                  child: Text(
-                                    "清除数据",
-                                    style:
-                                        TextStyle(fontSize: 16, color: isExpanded ? Colors.redAccent : readTextColor()),
-                                  ),
-                                )
-                              ],
+                          Theme(
+                            data: Theme.of(context).copyWith(
+                              splashColor: Colors.transparent,
+                              highlightColor: Colors.transparent,
+                              hoverColor: Colors.transparent,
                             ),
-                            children: <Widget>[
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            child:
+                            ExpansionTile(
+                              shape: RoundedRectangleBorder(
+                                side: BorderSide.none,
+                              ),
+                              collapsedShape: RoundedRectangleBorder(
+                                side: BorderSide.none,
+                              ),
+                              onExpansionChanged: (e) {
+                                setState(() {
+                                  isExpanded = !isExpanded;
+                                });
+                              },
+                              collapsedIconColor: readArrowIconColor(),
+                              iconColor: Colors.redAccent,
+                              tilePadding: EdgeInsets.fromLTRB(0, 0, 0, 0),
+                              title: Row(
                                 children: [
-                                  Text(
-                                    "此操作不可逆",
-                                    style: TextStyle(
-                                      color: isExpanded ? Colors.redAccent : Colors.black,
-                                    ),
-                                  ),
-                                  TextButton(
-                                    style: buttonStyle(),
-                                    onPressed: () {
-                                      clear();
-                                    },
+                                  Icon(isExpanded ? Remix.alarm_warning_line : Remix.delete_bin_2_line,
+                                      color: isExpanded ? Colors.redAccent : readColor()),
+                                  Container(
+                                    padding: EdgeInsets.fromLTRB(16, 14, 0, 14),
                                     child: Text(
-                                      "确定清除",
-                                      style: TextStyle(
-                                        color: isExpanded ? Colors.redAccent : Colors.black,
-                                      ),
+                                      "清除数据",
+                                      style:
+                                      TextStyle(fontSize: 16, color: isExpanded ? Colors.redAccent : readTextColor()),
                                     ),
                                   )
                                 ],
                               ),
-                            ],
+                              children: <Widget>[
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      "此操作不可逆",
+                                      style: TextStyle(
+                                        color: isExpanded ? Colors.redAccent : Colors.black,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      style: buttonStyle(),
+                                      onPressed: () {
+                                        clear();
+                                      },
+                                      child: Text(
+                                        "确定清除",
+                                        style: TextStyle(
+                                          color: isExpanded ? Colors.redAccent : Colors.black,
+                                        ),
+                                      ),
+                                    )
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),

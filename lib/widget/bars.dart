@@ -2,7 +2,7 @@
 import 'dart:async';
 
 import 'package:badges/badges.dart' as badges;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_swiper_view/flutter_swiper_view.dart';
 import 'package:glutassistantn/widget/lists.dart';
 import 'package:remixicon/remixicon.dart';

@@ -1,11 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:remixicon/remixicon.dart';
 
 import '/common/get.dart';
 import '/common/style.dart';
-import '/custom/expansionTile.dart' as CustomExpansionTile;
 import '/widget/bars.dart';
 import '/widget/dialog.dart';
 import '../config.dart';
@@ -84,7 +83,7 @@ class _teachingPlanPageState extends State<teachingPlanPage> {
           false,
           "需要验证",
           context,
-          () {
+              () {
             ScaffoldMessenger.of(context).removeCurrentSnackBar();
             eventBus.fire(ReloadCareerPageState());
             Navigator.pop(context);
@@ -141,7 +140,13 @@ class _teachingPlanPageState extends State<teachingPlanPage> {
       next() {
         var d6 = new DateTime(grade, 9);
         var d7 = new DateTime(grade + schoolingLength, 6);
-        var d8 = new DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+        var d8 = new DateTime(DateTime
+            .now()
+            .year, DateTime
+            .now()
+            .month, DateTime
+            .now()
+            .day);
         var difference = d7.difference(d6);
         var difference2 = d8.difference(d6);
         var difference3 = d8.difference(d7);
@@ -343,97 +348,111 @@ class _CollapsePanelState extends State<_CollapsePanel> {
   Widget build(BuildContext context) {
     return Container(
       margin: EdgeInsets.fromLTRB(16, 0, 16, index == TeachingPlan.schoolingLength - 1 ? 16 : 0),
-      child: CustomExpansionTile.ExpansionTile(
-        onExpansionChanged: (e) {
-          setState(() {
-            isExpanded = !isExpanded;
-          });
-        },
-        collapsedIconColor: Colors.black45,
-        iconColor: readColor(),
-        tilePadding: EdgeInsets.fromLTRB(0, 0, 0, 0),
-        title: Row(
-          children: [
-            Icon(
-              isExpanded ? Icons.school : NumberIcon(index),
-              color: isExpanded ? readColor() : randomColors(),
-            ),
-            Container(
-              padding: EdgeInsets.fromLTRB(16, 14, 0, 14),
-              child: Text(
-                title(),
-                style: TextStyle(
-                  fontSize: 16,
-                  color: isExpanded ? readColor() : readTextColor(),
-                ),
-              ),
-            )
-          ],
+      child:
+      Theme(
+        data: Theme.of(context).copyWith(
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
         ),
-        children: <Widget>[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child:
+        ExpansionTile(
+          shape: RoundedRectangleBorder(
+            side: BorderSide.none,
+          ),
+          collapsedShape: RoundedRectangleBorder(
+            side: BorderSide.none,
+          ),
+          onExpansionChanged: (e) {
+            setState(() {
+              isExpanded = !isExpanded;
+            });
+          },
+          collapsedIconColor: Colors.black45,
+          iconColor: readColor(),
+          tilePadding: EdgeInsets.fromLTRB(0, 0, 0, 0),
+          title: Row(
             children: [
-              Row(
-                children: [
-                  SizedBox(width: 8),
-                  Text(
-                    "课程列表 - 秋学期",
-                    style: TextStyle(
-                      color: readTextColor(),
-                    ),
-                  )
-                ],
+              Icon(
+                isExpanded ? Icons.school : NumberIcon(index),
+                color: isExpanded ? readColor() : randomColors(),
               ),
-              TextButton(
-                style: buttonStyle(),
-                onPressed: () {
-                  showCourseListDialog(context, startYear + index, index * 2 + 1);
-                },
+              Container(
+                padding: EdgeInsets.fromLTRB(16, 14, 0, 14),
                 child: Text(
-                  "view",
+                  title(),
                   style: TextStyle(
-                    color: readColor(),
+                    fontSize: 16,
+                    color: isExpanded ? readColor() : readTextColor(),
                   ),
                 ),
               )
             ],
           ),
-          Container(
-            color: readLineColor(),
-            margin: EdgeInsets.fromLTRB(16, 4, 24, 4),
-            height: 1,
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  SizedBox(width: 8),
-                  Text(
-                    "课程列表 - 春学期",
+          children: <Widget>[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    SizedBox(width: 8),
+                    Text(
+                      "课程列表 - 秋学期",
+                      style: TextStyle(
+                        color: readTextColor(),
+                      ),
+                    )
+                  ],
+                ),
+                TextButton(
+                  style: buttonStyle(),
+                  onPressed: () {
+                    showCourseListDialog(context, startYear + index, index * 2 + 1);
+                  },
+                  child: Text(
+                    "view",
                     style: TextStyle(
-                      color: readTextColor(),
+                      color: readColor(),
                     ),
-                  )
-                ],
-              ),
-              TextButton(
-                style: buttonStyle(),
-                onPressed: () {
-                  showCourseListDialog(context, startYear + index, index * 2 + 2);
-                },
-                child: Text(
-                  "view",
-                  style: TextStyle(
-                    color: readColor(),
+                  ),
+                )
+              ],
+            ),
+            Container(
+              color: readLineColor(),
+              margin: EdgeInsets.fromLTRB(16, 4, 24, 4),
+              height: 1,
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    SizedBox(width: 8),
+                    Text(
+                      "课程列表 - 春学期",
+                      style: TextStyle(
+                        color: readTextColor(),
+                      ),
+                    )
+                  ],
+                ),
+                TextButton(
+                  style: buttonStyle(),
+                  onPressed: () {
+                    showCourseListDialog(context, startYear + index, index * 2 + 2);
+                  },
+                  child: Text(
+                    "view",
+                    style: TextStyle(
+                      color: readColor(),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ],
-      ),
+              ],
+            ),
+          ],
+        ),),
     );
   }
 }

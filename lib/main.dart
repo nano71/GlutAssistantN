@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:glutassistantn/common/log.dart';
@@ -36,6 +36,7 @@ void main() async {
     runZoned(() {
       SentryFlutter.init((options) {
         options.tracesSampleRate = 1.0;
+        // ignore: experimental_member_use
         options.profilesSampleRate = 1.0;
         options.replay.onErrorSampleRate = 1.0;
         options.replay.sessionSampleRate = 1.0;
