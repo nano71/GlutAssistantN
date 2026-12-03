@@ -122,7 +122,9 @@ Future<void> getWeek() async {
 Future<dynamic> getSchedule([BuildContext? context]) async {
   if (!await checkLoginValidity()) return false;
   print("getSchedule");
-  List<List<List<Course>>> schedule = List.from(AppData.schedule);
+  List<List<List<List<Course>>>> schedule = AppData.schedule
+      .map((week) => week.map((day) => day.map((slot) => List<Course>.from(slot)).toList()).toList())
+      .toList();
   Map<String, int> weekTextMap = {
     "星期一": 1,
     "星期二": 2,
@@ -298,16 +300,16 @@ Future<dynamic> getSchedule([BuildContext? context]) async {
               if ((weekList.length > 1 && specialWeek) || weekList.length >= 3) {
                 for (int teachWeek in weekList) {
                   // print(teachWeek);
-                  schedule[teachWeek][week][lesson] = course;
+                  schedule[teachWeek][week][lesson].add(course);
                 }
                 // 区间模式
               } else if (weekList.length == 2) {
                 for (int teachWeek = weekList[0]; teachWeek <= weekList[1]; teachWeek++) {
-                  schedule[teachWeek][week][lesson] = course;
+                  schedule[teachWeek][week][lesson].add(course);
                 }
                 // 一周模式
               } else {
-                schedule[int.tryParse(weekInterval) ?? 0][week][lesson] = course;
+                schedule[int.tryParse(weekInterval) ?? 0][week][lesson].add(course);
               }
             }
           }
@@ -337,7 +339,7 @@ Future<dynamic> getSchedule([BuildContext? context]) async {
   return true;
 }
 
-Future<List<List<List<Course>>>> getScheduleChanges(String id, List<List<List<Course>>> schedule) async {
+Future<List<List<List<List<Course>>>>> getScheduleChanges(String id, List<List<List<List<Course>>>> schedule) async {
   if (!AppData.showScheduleChange || AppData.startSchoolSoon) {
     return schedule;
   }
@@ -399,18 +401,24 @@ Future<List<List<List<Course>>>> getScheduleChanges(String id, List<List<List<Co
         if (before.week != "&nbsp;") {
           print("删除${before.toJson()}");
           for (int lesson = before.periods[0]; lesson <= before.periods[1]; lesson++) {
-            schedule[int.tryParse(before.week) ?? 0][before.weekDay][lesson] = Course(index: lesson);
+            final slot = schedule[int.tryParse(before.week) ?? 0][before.weekDay][lesson];
+
+            slot.removeWhere((item) => item.name == course && item.teacher == teacher);
+
+            if (slot.isEmpty) {
+              slot.add(Course(index: lesson));
+            }
           }
         }
         if (latest.week != "&nbsp;") {
           print("添加${latest.toJson()}");
           for (int lesson = latest.periods[0]; lesson <= latest.periods[1]; lesson++) {
-            schedule[int.tryParse(latest.week) ?? 0][latest.weekDay][lesson] = Course(
+            schedule[int.tryParse(latest.week) ?? 0][latest.weekDay][lesson].add(Course(
                 name: course,
                 teacher: teacher,
                 location: location,
                 extra: remark(latest.week, location, 14, 15),
-                index: lesson);
+                index: lesson));
           }
         }
       } else if (rowInfo["extension"]!) {
@@ -428,17 +436,23 @@ Future<List<List<List<Course>>>> getScheduleChanges(String id, List<List<List<Co
 
         if (oldCourseWeek != "&nbsp;") {
           for (int i = oldCourseLessonList[0]; i <= oldCourseLessonList[1]; i++) {
-            schedule[int.tryParse(oldCourseWeek) ?? 0][oldCourseWeekDay][i] = Course(index: i);
+            final slot = schedule[int.tryParse(oldCourseWeek) ?? 0][oldCourseWeekDay][i];
+
+            slot.removeWhere((item) => item.name == course && item.teacher == teacher);
+
+            if (slot.isEmpty) {
+              slot.add(Course(index: i));
+            }
           }
         }
         if (newCourseWeek != "&nbsp;") {
           for (int i = newCourseLessonList[0]; i <= newCourseLessonList[1]; i++) {
-            schedule[int.tryParse(newCourseWeek) ?? 0][newWeekDay][i] = Course(
+            schedule[int.tryParse(newCourseWeek) ?? 0][newWeekDay][i].add(Course(
                 name: course,
                 teacher: teacher,
                 location: newLocation,
                 extra: remark(newCourseWeek, newLocation, 7, 8),
-                index: i);
+                index: i));
           }
         }
       }

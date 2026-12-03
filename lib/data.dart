@@ -100,7 +100,7 @@ class AppData {
   static late PackageInfo packageInfo;
   static late AndroidDeviceInfo deviceInfo;
 
-  static late List<List<List<Course>>> schedule;
+  static late List<List<List<List<Course>>>> schedule;
 
   static Map<String, String> persistentData = {
     "username": "",

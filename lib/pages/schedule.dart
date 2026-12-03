@@ -358,55 +358,84 @@ Widget _Column(int week, int weekDay) {
 
 List<Widget> _Grids(int week, int weekDay) {
   List<Widget> list = [];
-  List<Course> daySchedule = AppData.schedule[week][weekDay];
+  List<List<Course>> daySchedule = AppData.schedule[week][weekDay];
   int start = 1;
   Color defaultColor = readBackgroundColor();
   for (int end = 1; end < 12; end++) {
-    Course course = daySchedule[end];
+    List<Course> slot = daySchedule[end];
+    Course course = slot.isNotEmpty ? slot.first : Course(index: end);
     String courseName = courseLongText2Short(course.name);
 
     if (!course.isEmpty) {
-      bool courseNameIsPreviousCourseName() => courseName == courseLongText2Short(daySchedule[end - 1].name);
-      bool courseNameNotIsNextCourseName() => courseName != courseLongText2Short(daySchedule[end + 1].name);
-      bool studyAreaNotIsNextStudyArea() => course.location != daySchedule[end + 1].location;
-      bool studyAreaIsPreviousStudyArea() => course.location == daySchedule[end - 1].location;
+      Course prevCourse() => daySchedule[end - 1].isNotEmpty ? daySchedule[end - 1].first : Course(index: end - 1);
+      Course nextCourse() => daySchedule[end + 1].isNotEmpty ? daySchedule[end + 1].first : Course(index: end + 1);
+      bool courseNameIsPreviousCourseName() => courseName == courseLongText2Short(prevCourse().name);
+      bool courseNameNotIsNextCourseName() => courseName != courseLongText2Short(nextCourse().name);
+      bool studyAreaNotIsNextStudyArea() => course.location != nextCourse().location;
+      bool studyAreaIsPreviousStudyArea() => course.location == prevCourse().location;
 
       if (end == 1) {
         start = end;
       } else if (studyAreaIsPreviousStudyArea() && courseNameIsPreviousCourseName()) {
         double height = AppConfig.schedulePageGridHeight * (end - start + 1);
         if (end == 11 || studyAreaNotIsNextStudyArea() || courseNameNotIsNextCourseName()) {
-          list.add(_Grid(week, weekDay, start, end, courseName, course.location, course.teacher, randomColors(), height));
+          list.add(_Grid(week, weekDay, start, end, _blockCourses(daySchedule, start, end), randomColors(), height));
         }
       } else {
         start = end;
       }
     } else {
-      list.add(_Grid(week, weekDay, 0, end, "", "", "", defaultColor));
+      list.add(_Grid(week, weekDay, 0, end, [], defaultColor));
     }
   }
   return list;
 }
 
-class _Grid extends StatelessWidget {
+List<Course> _blockCourses(List<List<Course>> daySchedule, int start, int end) {
+  List<Course> courses = [];
+  for (int i = start; i <= end; i++) {
+    for (final c in daySchedule[i]) {
+      if (c.isEmpty) continue;
+      bool exists = courses.any((x) => x.name == c.name && x.teacher == c.teacher && x.location == c.location);
+      if (!exists) courses.add(c);
+    }
+  }
+  return courses;
+}
+
+class _Grid extends StatefulWidget {
   final int start;
   final int end;
-  final String title;
-  final String classroomNumber;
-  final String teacher;
+  final List<Course> courses;
   final Color color;
   final double height;
   final int week;
   final int weekDay;
 
-  _Grid(this.week, this.weekDay, this.start, this.end, this.title, this.classroomNumber, this.teacher, this.color, [this.height = 60.0]);
+  _Grid(this.week, this.weekDay, this.start, this.end, this.courses, this.color, [this.height = 60.0]);
+
+  @override
+  _GridState createState() => _GridState();
+}
+
+class _GridState extends State<_Grid> {
+  int _currentIndex = 0;
 
   final TextStyle style = TextStyle(fontSize: 12, color: Colors.white);
 
   @override
+  void didUpdateWidget(covariant _Grid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // TODO: implement didUpdateWidget
+    setState(() {
+      _currentIndex = 0;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     late BoxDecoration decoration;
-    if (start % 2 == 0) {
+    if (widget.start % 2 == 0) {
       decoration = BoxDecoration(
         border: Border(
           bottom: BorderSide(
@@ -425,50 +454,101 @@ class _Grid extends StatelessWidget {
         ),
       );
     }
+
+    if (widget.courses.isEmpty) {
+      return Container(
+        height: widget.height,
+        child: Container(
+          decoration: decoration,
+        ),
+      );
+    }
+
+    Course course = widget.courses[_currentIndex % widget.courses.length];
+    String title = courseLongText2Short(course.name);
+
     return InkWell(
         onTap: () {
-          if (start != 0 && end != 0) {
-            showCourseInfoDialog(context, week, weekDay, start);
-            // ScaffoldMessenger.of(context).removeCurrentSnackBar();
-            // ScaffoldMessenger.of(context).showSnackBar(jwSnackBar(1, teacher, 2));
-          }
+          showCourseInfoDialog(context, course);
         },
         child: Container(
-          height: height,
+          height: widget.height,
           child: Container(
             decoration: decoration,
-            child: Container(
-                margin: EdgeInsets.all(1),
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.all(Radius.circular(6.0)),
+            child: Stack(
+              children: [
+                Container(
+                  margin: EdgeInsets.all(1),
+                  decoration: BoxDecoration(
+                    color: widget.color,
+                    borderRadius: BorderRadius.all(Radius.circular(6.0)),
+                  ),
+                  padding: EdgeInsets.only(left: 5, right: 5, top: 5, bottom: 5),
+                  alignment: Alignment.center,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    mainAxisSize: MainAxisSize.max,
+                    children: [
+                      Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        maxLines: 4,
+                        // 最多显示两行
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: true,
+                        style: style,
+                      ),
+                      SizedBox(
+                        height: 10,
+                      ),
+                      Text(
+                        course.location,
+                        textAlign: TextAlign.center,
+                        softWrap: true,
+                        style: style,
+                      ),
+                    ],
+                  ),
                 ),
-                padding: EdgeInsets.only(left: 5, right: 5, top: 5, bottom: 5),
-                alignment: Alignment.center,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  mainAxisSize: MainAxisSize.max,
-                  children: [
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      maxLines: 4, // 最多显示两行
-                      overflow: TextOverflow.ellipsis,
-                      softWrap: true,
-                      style: style,
+                if (widget.courses.length > 1)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _currentIndex = (_currentIndex + 1) % widget.courses.length;
+                        });
+                      },
+                      child: CustomPaint(
+                        size: const Size(22, 22),
+                        painter: _TrianglePainter(),
+                      ),
                     ),
-                    SizedBox(
-                      height: 10,
-                    ),
-                    Text(
-                      classroomNumber,
-                      textAlign: TextAlign.center,
-                      softWrap: true,
-                      style: style,
-                    ),
-                  ],
-                )),
+                  ),
+              ],
+            ),
           ),
         ));
   }
+}
+
+class _TrianglePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = readTextColor2(true)
+      ..style = PaintingStyle.fill;
+
+    final path = Path()
+      ..moveTo(size.width, 0)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

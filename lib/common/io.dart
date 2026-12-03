@@ -52,7 +52,9 @@ Future<void> readCookie() async {
 
 Future<void> writeSchedule() async {
   String str = jsonEncode(
-    AppData.schedule.map((w) => w.map((d) => d.map((c) => c.toJson()).toList()).toList()).toList(),
+    AppData.schedule
+        .map((w) => w.map((d) => d.map((s) => s.map((c) => c.toJson()).toList()).toList()).toList())
+        .toList(),
   );
   print("writeSchedule");
   final file = await scheduleLocalSupportFile();

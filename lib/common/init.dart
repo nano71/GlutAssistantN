@@ -25,14 +25,18 @@ initTodaySchedule() async {
 
   print('当前日期: $year 年 $month 月 $day 日 / ${now.toIso8601String()}');
   final int week = AppData.week;
-  List<List<List<Course>>> schedule = List.from(AppData.schedule);
+  List<List<List<List<Course>>>> schedule = List.from(AppData.schedule);
   List<Course> toDay = [];
 
   if (week < 21 && week != 0) {
-    toDay = schedule[week][weekday];
+    for (final slot in schedule[week][weekday]) {
+      for (final c in slot) {
+        if (!c.isEmpty) toDay.add(c);
+      }
+    }
   }
 
-  AppData.todaySchedule = toDay.where((c) => !c.isEmpty).toList();
+  AppData.todaySchedule = toDay;
   if (AppData.todaySchedule.isNotEmpty) {
     todayScheduleTitle = "今天的";
   } else {
@@ -51,19 +55,27 @@ initTomorrowSchedule() async {
   DateTime now = DateTime.now();
   int weekday = now.weekday;
 
-  List<List<List<Course>>> schedule = List.from(AppData.schedule);
+  List<List<List<List<Course>>>> schedule = List.from(AppData.schedule);
   List<Course> tomorrow = [];
   if (now.weekday != 7) {
     if (week < 21 && week != 0) {
-      tomorrow = schedule[week][weekday + 1];
+      for (final slot in schedule[week][weekday + 1]) {
+        for (final c in slot) {
+          if (!c.isEmpty) tomorrow.add(c);
+        }
+      }
     }
   } else {
     if (week < 20) {
-      tomorrow = schedule[week + 1][1];
+      for (final slot in schedule[week + 1][1]) {
+        for (final c in slot) {
+          if (!c.isEmpty) tomorrow.add(c);
+        }
+      }
     }
   }
 
-  AppData.tomorrowSchedule = tomorrow.where((c) => !c.isEmpty).toList();
+  AppData.tomorrowSchedule = tomorrow;
   if (AppData.tomorrowSchedule.isNotEmpty) {
     tomorrowScheduleTitle = "明天的";
   } else {

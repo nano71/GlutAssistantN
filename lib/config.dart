@@ -23,10 +23,10 @@ class AppConfig {
   static String authorUrl = "nano71.com";
   static String controlConfigPath = "/gan/control.json";
   static String recentExamsPath = "/academic/student/exam/index.jsdo";
-  static String schedulePath =  "/academic/student/currcourse/currcourse.jsdo";
-  static String classReschedulePath =  "/academic/manager/coursearrange/showTimetable.do";
+  static String schedulePath = "/academic/student/currcourse/currcourse.jsdo";
+  static String classReschedulePath = "/academic/manager/coursearrange/showTimetable.do";
   static String studySchedulePath = "/academic/manager/studyschedule/studentScheduleShowByTerm.do";
-  static String captchaCheckPath =  "/academic/checkCaptcha.do";
+  static String captchaCheckPath = "/academic/checkCaptcha.do";
   static Uri captchaUri = httpUri("/academic/getCaptcha.do");
   static Uri loginUri = httpUri("/academic/j_acegi_security_check");
   static Uri loginValidityCheckUri = httpUri("/academic/showPersonalInfo.do");
@@ -41,7 +41,6 @@ class AppConfig {
   static Uri appUpdateCheckUri = Uri.https(authorUrl, "/gan/check");
   static Uri emptyClassroomDayUri = httpUri("/academic/teacher/teachresource/roomschedulequery.jsdo");
   static Uri emptyClassroomWeekUri = httpUri("/academic/teacher/teachresource/roomschedule_week.jsdo");
-
 }
 
 Uri httpUri(
@@ -80,8 +79,6 @@ readScheduleListTextColor3() {
 }
 
 readScoreColor(double value) {
-
-
   if (value >= 95) {
     return Colors.blue;
   } else if (value >= 90) {
@@ -172,15 +169,23 @@ readTextColor() {
   return Colors.black;
 }
 
-readTextColor2() {
-  if (AppData.isDarkTheme) {
+readTextColor2([bool reverse = false]) {
+  bool boolean = AppData.isDarkTheme;
+  if (reverse) {
+    boolean = !boolean;
+  }
+  if (boolean) {
     return Colors.white54;
   }
   return Colors.black54;
 }
 
-readTextColor3() {
-  if (AppData.isDarkTheme) {
+readTextColor3([bool reverse = false]) {
+  bool boolean = AppData.isDarkTheme;
+  if (reverse) {
+    boolean = !boolean;
+  }
+  if (boolean) {
     return Colors.white38;
   }
   return Colors.black45;

@@ -404,16 +404,12 @@ _CourseInfoDialogContent(String title, List<String> infos, String teacher, Strin
   );
 }
 
-showCourseInfoDialog(BuildContext context, int week, int weekDay, int index) {
+showCourseInfoDialog(BuildContext context, Course course) {
   showDialog(
     context: context,
     builder: (BuildContext context) {
-      Course course = AppData.schedule[week][weekDay][index];
       List<String> infos =
           course.extra.split(";").map((string) => string.trim()).where((string) => string.isNotEmpty).toSet().toList();
-      if (week == 2 && weekDay == 2) {
-        print(infos);
-      }
       return SimpleDialog(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16.0),
