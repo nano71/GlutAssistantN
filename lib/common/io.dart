@@ -159,6 +159,7 @@ Future<void> writeConfig() async {
     "showDayByWeekDay": AppData.showDayByWeekDay,
     "showScheduleChange": AppData.showScheduleChange,
     "schedulePagePromptCount": AppData.schedulePagePromptCount,
+    "scheduleCoursePriority": AppData.scheduleCoursePriority,
     "baseWeek": AppData.week,
     "baseWeekTime": "${now.year}-${now.month}-${now.day}",
     "newVersionChangelog": AppData.newVersionChangelog,
@@ -255,6 +256,12 @@ Future<void> readConfig() async {
           case "prompt":
           case "schedulePagePromptCount":
             AppData.schedulePagePromptCount = parseInt(value);
+            break;
+
+          case "scheduleCoursePriority":
+            if (value is Map) {
+              AppData.scheduleCoursePriority = Map<String, String>.from(value);
+            }
             break;
 
           case "baseWeek":

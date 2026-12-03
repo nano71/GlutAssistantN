@@ -124,6 +124,9 @@ class AppData {
   static List<Course> tomorrowSchedule = [];
   static List<Course> todaySchedule = [];
 
+  // 记录每个冲突格子（week-weekDay-start）优先显示的课程名称。
+  static Map<String, String> scheduleCoursePriority = {};
+
   static int pageIndex = 0;
   static PageController pageControl = PageController(
     initialPage: 0,

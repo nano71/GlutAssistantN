@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '/data.dart';
 import '/widget/bars.dart';
 import '/widget/dialog.dart';
+import '../common/io.dart';
 import '../config.dart';
 import '../type/course.dart';
 
@@ -423,13 +424,27 @@ class _GridState extends State<_Grid> {
 
   final TextStyle style = TextStyle(fontSize: 12, color: Colors.white);
 
+  String get _cellKey => '${widget.week}-${widget.weekDay}-${widget.start}';
+
+  int _resolveCurrentIndex() {
+    final preferred = AppData.scheduleCoursePriority[_cellKey];
+    if (preferred != null) {
+      final idx = widget.courses.indexWhere((c) => c.name == preferred);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = _resolveCurrentIndex();
+  }
+
   @override
   void didUpdateWidget(covariant _Grid oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // TODO: implement didUpdateWidget
-    setState(() {
-      _currentIndex = 0;
-    });
+    _currentIndex = _resolveCurrentIndex();
   }
 
   @override
@@ -518,7 +533,9 @@ class _GridState extends State<_Grid> {
                       onTap: () {
                         setState(() {
                           _currentIndex = (_currentIndex + 1) % widget.courses.length;
+                          AppData.scheduleCoursePriority[_cellKey] = widget.courses[_currentIndex].name;
                         });
+                        writeConfig();
                       },
                       child: CustomPaint(
                         size: const Size(22, 22),
