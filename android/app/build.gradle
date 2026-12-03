@@ -106,11 +106,3 @@ dependencies {
 
     coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"
 }
-
-configurations.configureEach {
-    resolutionStrategy.eachDependency { details ->
-        if (details.requested.group == "androidx.work") {
-            details.useVersion "2.10.2"
-        }
-    }
-}
