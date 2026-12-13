@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:home_widget/home_widget.dart';
+import 'package:remixicon/remixicon.dart';
 
 import '/common/get.dart';
 import '/common/init.dart';
@@ -15,8 +16,11 @@ import '/widget/lists.dart';
 import '../common/homeWidget.dart';
 import '../common/io.dart';
 import '../common/style.dart';
+import '../common/campusNet.dart';
 import '../config.dart';
 import '../data.dart';
+import 'campusNetLogin.dart';
+import 'campusNetOverview.dart';
 import 'layout.dart';
 import 'login.dart';
 
@@ -48,10 +52,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Timer updateIntervalTimer = Timer(Duration(), () {});
   Timer rotationAnimationTimer = Timer(Duration(), () {});
   late StreamSubscription<ReloadHomePageState> eventBusListener;
+  late StreamSubscription<CampusNetStatusChanged> _campusNetStatusListener;
+
+  // 校园网本机上线状态（未登录也可查看/操作）
+  CampusNetLocalStatus _campusNetStatus = CampusNetLocalStatus.unknown;
+  String? _campusNetAccount;
+  bool _campusNetConnecting = false;
+
 
   @override
   void initState() {
     super.initState();
+    _loadCampusNetStatus();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       DateTime now = DateTime.now();
@@ -93,6 +105,35 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
     eventBusListener = eventBus.on<ReloadHomePageState>().listen((event) {
       setState(() {});
+    });
+
+    // 自动联网（layout resumed 钩子）完成后的状态广播：更新卡片。
+    _campusNetStatusListener = eventBus.on<CampusNetStatusChanged>().listen((event) {
+      if (!mounted) return;
+      CampusNetLocalStatus status;
+      switch (event.status) {
+        case 'online':
+          status = CampusNetLocalStatus.online;
+          break;
+        case 'offline':
+          status = CampusNetLocalStatus.campusUnverified;
+          break;
+        default:
+          status = CampusNetLocalStatus.unknown;
+          break;
+      }
+      setState(() => _campusNetStatus = status);
+      if (status == CampusNetLocalStatus.online) {
+        // 在线后补拉当前账号信息用于卡片副标题。
+        // 用 currentAccount 而非 read：无密码账号也要能显示账号名（"需输入密码"）。
+        CampusNetCredentials.currentAccount().then((current) {
+          if (mounted) {
+            setState(() {
+              _campusNetAccount = current?.username;
+            });
+          }
+        });
+      }
     });
   }
 
@@ -250,7 +291,282 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     animationControllerForLeftCard.dispose();
     scrollController.dispose();
     eventBusListener.cancel();
+    _campusNetStatusListener.cancel();
     super.dispose();
+  }
+
+  /// 检查校园网登录状态：有 token 且接口有效则视为在线，否则未知/离线。
+  Future<void> _loadCampusNetStatus() async {
+    try {
+      // 本机上线判定：探测 + 本机 IP 匹配 /online/list（详见 CampusNetLocalStatusChecker）。
+      final status = await CampusNetLocalStatusChecker.check();
+      if (!mounted) return;
+      final current = await CampusNetCredentials.currentAccount();
+      if (!mounted) return;
+      setState(() {
+        _campusNetAccount = current?.username;
+        _campusNetStatus = status;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _campusNetStatus = CampusNetLocalStatus.unknown;
+      });
+    }
+  }
+
+  /// 快捷操作：已在线 → 打开概览；离线 → 打开登录页（自动重连）；未知 → 先刷新状态。
+  /// 卡片点击：按当前状态分流。
+  /// - 已上线 → 进概览（管理/切换账号）；
+  /// - 已连未上线 → **上线本机**（探测被劫持 → 需验证码跳手动页 → 否则本机登录上线）；
+  /// - 未连校园网 → 提示先连校园 WiFi；
+  /// - 未知 → 重查状态。
+  Future<void> _onCampusNetTap() async {
+    if (_campusNetConnecting) return;
+    setState(() => _campusNetConnecting = true);
+    try {
+      // 先探测真实状态（避免卡片过期：如关了 WiFi 但卡片仍显示在线）。
+      final probeResult = await CampusNetProbe.probe();
+      if (!mounted) return;
+      switch (probeResult) {
+        case CampusNetProbeResult.online:
+          final status = await CampusNetLocalStatusChecker.check(knownProbe: probeResult);
+          if (!mounted) return;
+          setState(() => _campusNetStatus = status);
+          if (status == CampusNetLocalStatus.online) {
+            // 已上线：先进概览（管理/切换账号）。
+            await _openOverview();
+          } else {
+            // 探测直通但本机不在在线列表：多半是流量/其他网络。
+            _showHint("当前似乎不在校园网（本机未出现在在线设备）");
+          }
+          break;
+        case CampusNetProbeResult.offline:
+          // 被劫持到认证页：确定在校园网内、未认证 → 上线本机。
+          setState(() => _campusNetStatus = CampusNetLocalStatus.campusUnverified);
+          await _bringLocalOnline();
+          break;
+        case CampusNetProbeResult.unknown:
+          // 网络异常：可能不在校园网或正漂移，重查一次状态并提示。
+          await _loadCampusNetStatus();
+          if (!mounted) return;
+          _showHint("请先连接校园网 WiFi");
+          break;
+      }
+    } finally {
+      if (mounted) setState(() => _campusNetConnecting = false);
+    }
+  }
+
+  /// 主动上线本机：复用自动联网核心（探测→登录），用户显式动作不受失败冷却限制。
+  /// 已有 token 时先查后登（已在列表则不重复登录）由 tryConnect 的探测结果与登录返回共同保证；
+  /// 此处额外在登录后做一次「探测 + 在线列表」确认，给出"已上线"的可信反馈。
+  Future<void> _bringLocalOnline() async {
+    // 已有有效会话：先查本机是否已在在线列表。
+    final token = await CampusNetCredentials.readToken();
+    if (token.isNotEmpty) {
+      final status = await CampusNetLocalStatusChecker.check(knownProbe: CampusNetProbeResult.offline);
+      if (!mounted) return;
+      if (status == CampusNetLocalStatus.online) {
+        setState(() => _campusNetStatus = CampusNetLocalStatus.online);
+        _showHint("本机已上线");
+        return;
+      }
+    }
+
+    final result = await CampusNetAutoConnect.tryConnect(
+      ignoreCooldown: true,
+      knownProbe: CampusNetProbeResult.offline,
+    );
+    if (!mounted) return;
+    switch (result) {
+      case CampusNetAutoConnectResult.connected:
+      case CampusNetAutoConnectResult.alreadyOnline:
+        // 登录成功：再探测 + 查在线列表确认本机已上线。
+        final status = await CampusNetLocalStatusChecker.check();
+        if (!mounted) return;
+        setState(() => _campusNetStatus = status);
+        if (status == CampusNetLocalStatus.online) {
+          _showHint("本机已上线，校园网可用");
+        } else {
+          // 会话已建立但列表未确认（NAT/延迟）：提示已登录，稍后可手动刷新。
+          _showHint("已登录校园网（在线列表暂未确认本机，稍后可进入管理页查看）");
+        }
+        break;
+      case CampusNetAutoConnectResult.needCaptcha:
+        // 门户要求验证码：跳手动登录页（预填当前账号），由用户完成。
+        final current = await CampusNetCredentials.currentAccount();
+        if (!mounted) return;
+        _showHint("该门户需要验证码，请手动完成登录");
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (context) => CampusNetLoginPage(
+            mode: CampusNetLoginMode.manual,
+            initialUsername: current?.username,
+          ),
+        ));
+        if (!mounted) return;
+        await _loadCampusNetStatus();
+        break;
+      case CampusNetAutoConnectResult.noCredentials:
+        _showHint("尚未保存校园网账号，请先登录一次");
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (context) => CampusNetLoginPage(mode: CampusNetLoginMode.manual),
+        ));
+        if (!mounted) return;
+        await _loadCampusNetStatus();
+        break;
+      case CampusNetAutoConnectResult.disabled:
+        // 自动联网开关关闭：手动登录仍应可用。
+        _showHint("自动联网已关闭，请手动登录");
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (context) => CampusNetLoginPage(mode: CampusNetLoginMode.manual, initialUsername: _campusNetAccount),
+        ));
+        if (!mounted) return;
+        await _loadCampusNetStatus();
+        break;
+      case CampusNetAutoConnectResult.inconclusive:
+        _showHint("网络异常，无法上线本机，请稍后重试");
+        break;
+      case CampusNetAutoConnectResult.coolingDown:
+        _showHint("多次失败后暂缓自动上线，可手动登录");
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (context) => CampusNetLoginPage(mode: CampusNetLoginMode.manual, initialUsername: _campusNetAccount),
+        ));
+        break;
+      case CampusNetAutoConnectResult.failed:
+        _showHint("上线失败，请检查校园网账号或手动登录");
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (context) => CampusNetLoginPage(mode: CampusNetLoginMode.manual, initialUsername: _campusNetAccount),
+        ));
+        if (!mounted) return;
+        await _loadCampusNetStatus();
+        break;
+    }
+  }
+
+  Future<void> _openOverview() async {
+    final token = await CampusNetCredentials.readToken();
+    if (!mounted) return;
+    if (token.isEmpty) return;
+    final current = await CampusNetCredentials.currentAccount();
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (context) => CampusNetOverviewPage(
+        token: token,
+        account: current?.username ?? '校园网',
+      ),
+    ));
+    if (!mounted) return;
+    await _loadCampusNetStatus();
+  }
+
+  void _showHint(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), duration: Duration(seconds: 2)),
+    );
+  }
+
+  Widget _buildCampusNetCard() {
+    final String label;
+    final Color color;
+    final IconData icon;
+    final String actionText;
+    final bool showAction;
+    switch (_campusNetStatus) {
+      case CampusNetLocalStatus.online:
+        label = "校园网已上线";
+        color = Colors.green;
+        icon = Remix.wifi_line;
+        actionText = "管理";
+        showAction = true;
+        break;
+      case CampusNetLocalStatus.campusUnverified:
+        label = "已连校园网 · 未上线";
+        color = Colors.orange;
+        icon = Remix.wifi_off_line;
+        actionText = "上线本机";
+        showAction = true;
+        break;
+      case CampusNetLocalStatus.unconnected:
+        label = "未连接校园网";
+        color = readTextColor2();
+        icon = Remix.wifi_off_line;
+        actionText = "上线本机";
+        showAction = false; // 不在校园网：动作灰置
+        break;
+      case CampusNetLocalStatus.unknown:
+        label = "网络状态未知";
+        color = readTextColor2();
+        icon = Remix.wifi_line;
+        actionText = "上线本机";
+        showAction = false;
+        break;
+    }
+    final hasSaved = _campusNetAccount != null && _campusNetAccount!.isNotEmpty;
+    final String subtitle;
+    switch (_campusNetStatus) {
+      case CampusNetLocalStatus.online:
+        subtitle = hasSaved ? "账号 $_campusNetAccount · 点击可切换账号" : "本机已加入在线设备";
+        break;
+      case CampusNetLocalStatus.campusUnverified:
+        subtitle = hasSaved
+            ? "账号 $_campusNetAccount，点击上线本机"
+            : "点击上线本机，需要先完成一次登录";
+        break;
+      case CampusNetLocalStatus.unconnected:
+        subtitle = "请先连接校园网 WiFi，再点击上线";
+        break;
+      case CampusNetLocalStatus.unknown:
+        subtitle = "点按可重新检测网络状态";
+        break;
+    }
+    return GestureDetector(
+      onTap: _campusNetConnecting ? null : _onCampusNetTap,
+      child: Container(
+        margin: EdgeInsets.fromLTRB(16, 8, 16, 0),
+        padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          color: readCardBackgroundColor(),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: color),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: readTextColor())),
+                  SizedBox(height: 2),
+                  Text(subtitle, style: TextStyle(fontSize: 12, color: readTextColor2())),
+                ],
+              ),
+            ),
+            _campusNetConnecting
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: readColor())),
+                      SizedBox(width: 6),
+                      Text("上线中…", style: TextStyle(fontSize: 12, color: readTextColor2())),
+                    ],
+                  )
+                : Text(
+                    actionText,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: showAction ? readColor() : readTextColor2(),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -279,6 +595,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 },
                 child: HomePageSemesterProgressCard(),
               ),
+              _buildCampusNetCard(),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 mainAxisSize: MainAxisSize.max,
@@ -461,3 +778,5 @@ class _LoginTip extends StatelessWidget {
     );
   }
 }
+
+// (旧三态枚举已由 CampusNetLocalStatus 取代)

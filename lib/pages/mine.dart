@@ -13,6 +13,7 @@ import '/widget/icons.dart';
 import '../config.dart';
 import '../data.dart';
 import 'about.dart';
+import 'campusNetLogin.dart';
 import 'login.dart';
 
 class MinePage extends StatefulWidget {
@@ -89,6 +90,14 @@ class _MinePageState extends State<MinePage> {
                     }
                   },
                   child: LinkItem(Remix.building_4_line, EdgeInsets.fromLTRB(16, 14, 0, 14), "教室查询", readColor()),
+                ),
+                ColumnGap(),
+                InkWell(
+                  onTap: () {
+                    Navigator.of(context).push(MaterialPageRoute(
+                        builder: (context) => const CampusNetLoginPage(mode: CampusNetLoginMode.autoConnect)));
+                  },
+                  child: LinkItem(Remix.wifi_line, EdgeInsets.fromLTRB(16, 14, 0, 14), "校园网", readColor()),
                 ),
               ],
             )),

@@ -80,7 +80,7 @@ class _AboutPageState extends State<AboutPage> {
                             Container(
                               padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
                               child: Text(
-                                "本 APP 没有申请任何权限，且所有网络通信只请求教务服务器数据、日活数据收集以及版本更新检查，不会对其他任何用户相关的数据进行采集",
+                                "本 APP 的网络通信仅访问教务服务器、校园网认证中心（rz.glutnn.cn）及连通性探测端点（connect.rom.miui.com，仅用于判断本机是否已联网，不发送任何个人信息）、日活数据收集与版本更新检查；校园网账号密码仅保存在本机加密存储（Android Keystore）中，不会上传到任何第三方。",
                                 style: TextStyle(color: Colors.grey),
                               ),
                             ),

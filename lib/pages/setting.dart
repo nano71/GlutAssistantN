@@ -7,6 +7,7 @@ import '/common/io.dart';
 import '/common/style.dart';
 import '/pages/timeManager.dart';
 import '/widget/bars.dart';
+import '../common/campusNet.dart';
 import '../config.dart';
 import '../data.dart';
 import '../widget/cards.dart';
@@ -36,6 +37,17 @@ class SettingPage extends StatefulWidget {
 
 class _SettingPageState extends State<SettingPage> with WidgetsBindingObserver {
   bool isExpanded = false;
+
+  /// 校园网自动联网开关（null=加载中，按开启展示）。
+  bool? _campusNetAutoConnect;
+
+  @override
+  void initState() {
+    super.initState();
+    CampusNetCredentials.readAutoConnect().then((enabled) {
+      if (mounted) setState(() => _campusNetAutoConnect = enabled);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -167,6 +179,23 @@ class _SettingPageState extends State<SettingPage> with WidgetsBindingObserver {
                             },
                           );
                         })),
+                        ColumnGap(),
+                        _SettingItem(
+                          Remix.wifi_line,
+                          "校园网自动联网",
+                          // 加载中（null）不渲染开关，避免"实际关闭却先显示开启"的闪烁。
+                          _campusNetAutoConnect == null
+                              ? Text("读取中…", style: TextStyle(fontSize: 14, color: readTextColor2()))
+                              : Switch(
+                                  value: _campusNetAutoConnect!,
+                                  activeThumbColor: Colors.white,
+                                  activeTrackColor: readColor(),
+                                  onChanged: (value) async {
+                                    await CampusNetCredentials.writeAutoConnect(value);
+                                    if (mounted) setState(() => _campusNetAutoConnect = value);
+                                  },
+                                ),
+                        ),
                         ColumnGap(),
                         _SettingItem(
                           Remix.timer_2_line,

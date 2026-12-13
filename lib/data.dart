@@ -64,6 +64,13 @@ class ReloadTodayListState {
   ReloadTodayListState();
 }
 
+/// 校园网联网状态变化（自动联网探测/登录完成后由 Layout 广播，主页卡片刷新用）。
+class CampusNetStatusChanged {
+  /// 卡片语义状态：'online' / 'offline' / 'unknown'。
+  final String status;
+  CampusNetStatusChanged(this.status);
+}
+
 class AppData {
   static int week = 0;
 

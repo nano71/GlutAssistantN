@@ -16,6 +16,7 @@ import '/pages/mine.dart';
 import '/pages/schedule.dart';
 import '/widget/bars.dart';
 import '../common/aes.dart';
+import '../common/campusNet.dart';
 import '../common/homeWidget.dart';
 import '../data.dart';
 import '../widget/dialog.dart';
@@ -137,10 +138,12 @@ class _LayoutState extends State<Layout> with RouteAware {
       });
     });
 
-    Sentry.configureScope((scope) {
-      final encrypted = AESHelper.encryptText(getAccount());
-      scope.setTag("encrypted", encrypted);
-    });
+    if (AESHelper.isAvailable) {
+      Sentry.configureScope((scope) {
+        final encrypted = AESHelper.encryptText(getAccount());
+        if (encrypted.isNotEmpty) scope.setTag("encrypted", encrypted);
+      });
+    }
   }
 
   Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
@@ -150,6 +153,7 @@ class _LayoutState extends State<Layout> with RouteAware {
         isResumed = true;
         await reinitialize(refreshState: true);
         await updateAppwidget();
+        _autoConnectCampusNet();
         break;
       case AppLifecycleState.detached:
         print("AppLifecycleState.detached");
@@ -276,4 +280,25 @@ class PageStackObserver extends NavigatorObserver {
     else
       setSystemNavigationBarColor(readBackgroundColor());
   }
+}
+
+/// 回前台时的静默校园网自动联网（A″）。
+/// 不阻塞主流程；结果通过 eventBus 广播给主页卡片刷新。
+void _autoConnectCampusNet() {
+  CampusNetAutoConnect.tryConnect().then((result) {
+    String status;
+    switch (result) {
+      case CampusNetAutoConnectResult.connected:
+      case CampusNetAutoConnectResult.alreadyOnline:
+        status = 'online';
+        break;
+      case CampusNetAutoConnectResult.inconclusive:
+        status = 'unknown';
+        break;
+      default:
+        status = 'offline';
+        break;
+    }
+    eventBus.fire(CampusNetStatusChanged(status));
+  }).catchError((_) {});
 }
