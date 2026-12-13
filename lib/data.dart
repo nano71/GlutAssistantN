@@ -346,14 +346,16 @@ String courseLongText2Short(String value) {
 }
 
 String levelToNumber(String value) {
+  // 长词优先："不及格"/"不合格"必须先于"及格"/"合格"替换，否则会先被替换成"不65"而失去匹配。
   return value
+      .replaceAll("不及格", "40")
+      .replaceAll("不合格", "40")
+      .replaceAll("优秀", "95")
       .replaceAll("优", "95")
       .replaceAll("良", "85")
       .replaceAll("中", "75")
       .replaceAll("及格", "65")
-      .replaceAll("合格", "65")
-      .replaceAll("不及格", "40")
-      .replaceAll("不合格", "40");
+      .replaceAll("合格", "65");
 }
 
 int weekTextToNumber(String text) {

@@ -6,6 +6,7 @@ import 'package:glutassistantn/widget/dialog.dart';
 import 'package:remixicon/remixicon.dart';
 
 import '/common/get.dart';
+import '/common/comprehensiveScore.dart';
 import '/pages/setting.dart';
 import '/widget/bars.dart';
 import '/widget/lists.dart';
@@ -27,12 +28,25 @@ class _ScoreQueryPageState extends State<ScoreQueryPage> {
   // ignore: cancel_subscriptions
   late StreamSubscription<ReloadScoreListState> eventBusListener;
 
+  /// 综测专业学习分的展示状态与文本。
+  String comprehensiveState = "none"; // none / loading / result / error / stale
+  String comprehensiveText = "综测专业学习分：点击查询后显示（范围为学年内必修+限选课程）";
+  /// 结果态：主行（含分数）与次行（学年/门数/学分）。
+  String comprehensiveValue = "";
+  String comprehensiveSubText = "";
+  String comprehensiveDetail = "";
+  /// 请求序号：并发计算时只采纳最新一次请求的结果。
+  int comprehensiveRequestId = 0;
+
   @override
   void initState() {
     // TODO: implement initState
     super.initState();
     eventBusListener = eventBus.on<ReloadScoreListState>().listen((ReloadScoreListState event) async {
       await getScores().then(preprocess);
+      if (AppData.isLoggedIn) {
+        await loadComprehensiveScore();
+      }
     });
   }
 
@@ -92,11 +106,10 @@ class _ScoreQueryPageState extends State<ScoreQueryPage> {
         totalScore += courseScore.score;
       }
     }
-    double scoreAverage = double.parse((totalScore / (list.length - totalExcluded)).toStringAsFixed(2));
-    double gradePointAverage = double.parse((totalGradePoint / totalCredit).toStringAsFixed(2));
-
-    if (gradePointAverage.isNaN) totalGradePoint = 0.0;
-    if (scoreAverage.isNaN) totalScore = 0.0;
+    double scoreAverage = (list.length - totalExcluded) > 0
+        ? double.parse((totalScore / (list.length - totalExcluded)).toStringAsFixed(2))
+        : 0.0;
+    double gradePointAverage = totalCredit > 0 ? double.parse((totalGradePoint / totalCredit).toStringAsFixed(2)) : 0.0;
 
     scores = [gradePointAverage, scoreAverage, 0.0];
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
@@ -126,7 +139,159 @@ class _ScoreQueryPageState extends State<ScoreQueryPage> {
       ScaffoldMessenger.of(context).removeCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(CustomSnackBar(2, "查询中...", 10));
       await getScores().then(preprocess);
+      if (AppData.isLoggedIn) {
+        await loadComprehensiveScore();
+      }
     }
+  }
+
+  /// 查询条件变化后，旧综测分不再对应当前选择，标记为待重查。
+  void markComprehensiveStale() {
+    if (comprehensiveState == "none") return;
+    comprehensiveState = "stale";
+    comprehensiveText = "综测专业学习分：查询条件已变更，请点击查询";
+    comprehensiveDetail = "";
+    comprehensiveValue = "";
+    comprehensiveSubText = "";
+  }
+
+  /// 按当前选中的学年（秋 + 次年春）取数并计算综测专业学习分。
+  ///
+  /// 任何一学期查询失败或暂无成绩都不给出数字，提示数据不完整，
+  /// 避免把半学年的分数当作完整学年结果使用。
+  Future<void> loadComprehensiveScore() async {
+    if (!mounted) return;
+    final int requestId = ++comprehensiveRequestId;
+
+    final String yearLabel = AppData.queryYear;
+    final int? startYear = int.tryParse(yearLabel);
+    if (yearLabel == "全部" || startYear == null) {
+      setState(() {
+        comprehensiveState = "none";
+        comprehensiveText = "综测专业学习分：选择具体学年后可计算（范围为学年内必修+限选课程）";
+        comprehensiveDetail = "";
+        comprehensiveValue = "";
+        comprehensiveSubText = "";
+      });
+      return;
+    }
+
+    setState(() {
+      comprehensiveState = "loading";
+      comprehensiveText = "综测专业学习分：计算中…";
+      comprehensiveDetail = "";
+      comprehensiveValue = "";
+      comprehensiveSubText = "";
+    });
+
+    final List results = await Future.wait([
+      getComprehensiveScoreData(yearLabel: yearLabel, term: "3"),
+      getComprehensiveScoreData(yearLabel: (startYear + 1).toString(), term: "1"),
+    ]);
+
+    // 只采纳最新一次请求的结果；期间用户切换了学年则整体丢弃。
+    if (!mounted || requestId != comprehensiveRequestId) return;
+    if (AppData.queryYear != yearLabel) return;
+
+    final String yearRange = "$yearLabel-${startYear + 1}";
+    final Map? fall = results[0] is Map ? results[0] : null;
+    final Map? spring = results[1] is Map ? results[1] : null;
+
+    if (fall == null || spring == null) {
+      final List<String> failed = [];
+      if (fall == null) failed.add("${yearLabel}年秋");
+      if (spring == null) failed.add("${startYear + 1}年春");
+      setState(() {
+        comprehensiveState = "error";
+        comprehensiveText = "综测专业学习分：$yearRange学年数据不完整（${failed.join("、")}查询失败），请稍后重试";
+        comprehensiveDetail = _comprehensiveExplanation(yearRange);
+        comprehensiveValue = "";
+        comprehensiveSubText = "";
+      });
+      return;
+    }
+
+    final List<CourseScore> fallCourses = fall["courses"] as List<CourseScore>;
+    final List<CourseScore> springCourses = spring["courses"] as List<CourseScore>;
+
+    if (fallCourses.isEmpty || springCourses.isEmpty) {
+      final List<String> missing = [];
+      if (fallCourses.isEmpty) missing.add("${yearLabel}年秋");
+      if (springCourses.isEmpty) missing.add("${startYear + 1}年春");
+      setState(() {
+        comprehensiveState = "error";
+        comprehensiveText = "综测专业学习分：$yearRange学年数据不完整（${missing.join("、")}暂无成绩），补齐两学期后计算";
+        comprehensiveDetail = _comprehensiveExplanation(yearRange);
+        comprehensiveValue = "";
+        comprehensiveSubText = "";
+      });
+      return;
+    }
+
+    final Set<String> retakeCodes = {
+      ...(fall["retakeCodes"] as Set<String>),
+      ...(spring["retakeCodes"] as Set<String>),
+    };
+    final ComprehensiveMajorResult result = computeComprehensiveMajorScore(
+      fallCourses: fallCourses,
+      springCourses: springCourses,
+      retakeCodes: retakeCodes,
+    );
+
+    if (result.majorScore == null) {
+      setState(() {
+        comprehensiveState = "error";
+        comprehensiveText = "综测专业学习分：$yearRange学年没有计入专业学习的课程";
+        comprehensiveDetail = _comprehensiveDetail(result, yearRange);
+        comprehensiveValue = "";
+        comprehensiveSubText = "";
+      });
+      return;
+    }
+
+    setState(() {
+      comprehensiveState = "result";
+      comprehensiveText = "";
+      comprehensiveValue = "综测专业学习分：${result.majorScore}";
+      comprehensiveSubText = "$yearRange学年 · 计入${result.countedCourseCount}门/${result.totalCredits}学分";
+      comprehensiveDetail = _comprehensiveDetail(result, yearRange);
+    });
+  }
+
+  String _comprehensiveExplanation(String yearRange) {
+    return "综测专业学习分 = Σ(课程成绩 × 学分) ÷ Σ学分\n\n"
+        "依据《桂林理工大学学生综合素质测评办法》（桂理工学〔2023〕4号）第十四、十七条，"
+        "范围为学年内必修课程（公共必修课/专业核心课/专业基础课/实践教学环节）和限选课程，"
+        "不含辅修、慕课、重新学习课程与体育等素质类课程。\n\n"
+        "$yearRange学年存在缺失数据，暂不显示分数，以免把不完整的学年结果当作完整值使用。";
+  }
+
+  String _comprehensiveDetail(ComprehensiveMajorResult result, String yearRange) {
+    final StringBuffer buffer = StringBuffer();
+    buffer.writeln("综测专业学习分 = Σ(课程成绩 × 学分) ÷ Σ学分\n");
+    buffer.writeln("依据《桂林理工大学学生综合素质测评办法》（桂理工学〔2023〕4号）第十四、十七条，"
+        "范围为学年内必修课程（公共必修课/专业核心课/专业基础课/实践教学环节）和限选课程，"
+        "不含辅修、慕课、重新学习课程与体育等素质类课程。\n");
+    buffer.writeln("$yearRange学年：计入 ${result.countedCourseCount} 门，共 ${result.totalCredits} 学分");
+    for (final ComprehensiveCourseItem item in result.items) {
+      if (!item.counted) continue;
+      buffer.writeln("· ${item.course.courseName}  ${item.course.rawScore} × ${item.course.credit} 学分");
+    }
+    final List<ComprehensiveCourseItem> excluded =
+        result.items.where((ComprehensiveCourseItem item) => !item.counted).toList();
+    if (excluded.isNotEmpty) {
+      buffer.writeln("\n未计入：");
+      for (final ComprehensiveCourseItem item in excluded) {
+        buffer.writeln("· ${item.course.courseName}  —— ${item.excludedReason}");
+      }
+    }
+    return buffer.toString();
+  }
+
+  void showComprehensiveInfo() {
+    if (comprehensiveDetail.isEmpty) return;
+    showInfoDialog(context, comprehensiveDetail,
+        title: "综测专业学习分", englishTitle: "Comprehensive Major Score");
   }
 
   @override
@@ -188,6 +353,7 @@ class _ScoreQueryPageState extends State<ScoreQueryPage> {
                                 if (value != null) {
                                   setState(() {
                                     AppData.queryYear = value;
+                                    markComprehensiveStale();
                                   });
                                 }
                               },
@@ -220,6 +386,7 @@ class _ScoreQueryPageState extends State<ScoreQueryPage> {
                                 setState(() {
                                   if (value != null) {
                                     AppData.querySemester = value;
+                                    markComprehensiveStale();
                                   }
                                 });
                               },
@@ -268,6 +435,50 @@ class _ScoreQueryPageState extends State<ScoreQueryPage> {
                           "加权平均分: ${scores[1]}",
                           style: TextStyle(color: Colors.transparent),
                         )
+                      ],
+                    ),
+                    SizedBox(
+                      height: 10,
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: comprehensiveValue.isNotEmpty
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      comprehensiveValue,
+                                      style: TextStyle(color: Colors.white, fontSize: 14),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      comprehensiveSubText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                                    ),
+                                  ],
+                                )
+                              : Text(
+                                  comprehensiveText,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: Colors.white, fontSize: 14),
+                                ),
+                        ),
+                        if (comprehensiveDetail.isNotEmpty)
+                          InkWell(
+                            onTap: showComprehensiveInfo,
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(8, 0, 0, 0),
+                              child: Icon(
+                                Remix.information_line,
+                                color: Colors.white,
+                                size: 16,
+                              ),
+                            ),
+                          ),
                       ],
                     )
                   ],

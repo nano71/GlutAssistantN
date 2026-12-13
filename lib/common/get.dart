@@ -474,16 +474,29 @@ Future<void> getStudentName() async {
   }
 }
 
-Future getScores() async {
+/// 读取成绩列表。
+///
+/// 不传参时按成绩查询页当前选择（[AppData.queryYear]/[AppData.querySemester]）取数，保持原有行为；
+/// 综测计算等需要指定学期的场景可显式传入 [yearLabel]（四位数年份，如 "2024"）和
+/// [term]（"1"=春 / "3"=秋），两者需同时传入。
+Future getScores({String? yearLabel, String? term}) async {
   if (!await checkLoginValidity()) return false;
   print("getScores");
   String year = "";
   String semesterNumber = "";
-  if (AppData.queryYear != "全部") {
-    year = (int.parse(AppData.queryYear) - 1980).toString();
-  }
-  if (AppData.querySemester != "全部") {
-    semesterNumber = (AppData.querySemester == "秋" ? 3 : 1).toString();
+  if (yearLabel != null && term != null) {
+    final int? explicitYear = int.tryParse(yearLabel);
+    if (explicitYear == null) return AppConfig.unknownDataErrorMessage;
+    year = (explicitYear - 1980).toString();
+    semesterNumber = term;
+  } else {
+    final int? queryYear = int.tryParse(AppData.queryYear);
+    if (AppData.queryYear != "全部" && queryYear != null) {
+      year = (queryYear - 1980).toString();
+    }
+    if (AppData.querySemester != "全部") {
+      semesterNumber = (AppData.querySemester == "秋" ? 3 : 1).toString();
+    }
   }
   Map<String, String> postData = {
     "year": year,
@@ -530,6 +543,68 @@ Future getScores() async {
   }
   print("getScores End");
   return scores;
+}
+
+/// 查询某学年、某学期的综测专业学习分原始数据。
+///
+/// 在 [getScores] 的基础上额外识别"重新学习"课程：教务成绩表中重修行会带
+/// course_*_reelect 图标，附件4明确该学年重新学习课程不计入专业学习成绩。
+/// 返回 {"courses": List<CourseScore>, "retakeCodes": Set<String>}；
+/// 查询失败时返回与 [getScores] 一致的错误值（String / bool）。
+Future<dynamic> getComprehensiveScoreData({required String yearLabel, required String term}) async {
+  if (!await checkLoginValidity()) return false;
+  final int? explicitYear = int.tryParse(yearLabel);
+  if (explicitYear == null) return AppConfig.unknownDataErrorMessage;
+  Map<String, String> postData = {
+    "year": (explicitYear - 1980).toString(),
+    "term": term,
+    "prop": "",
+    "groupName": "",
+    "para": "0",
+    "sortColumn": "",
+    "Submit": "查询"
+  };
+  Response response;
+  try {
+    response = await request("post", AppConfig.scoreQueryUri, body: postData);
+  } on TimeoutException catch (e) {
+    return timeOutError(e);
+  } on SocketException catch (e) {
+    return socketError(e);
+  } catch (e) {
+    print("连接失败");
+    print(e);
+    return "未知异常";
+  }
+  String html = response.body;
+  if (html == "") return AppConfig.unknownDataErrorMessage;
+  if (html.contains("提示信息")) return AppConfig.retryErrorMessage;
+  Document document = parse(html);
+  List<Element> rows = document.querySelectorAll(".datalist > tbody > tr");
+  List<CourseScore> scores = [];
+  Set<String> retakeCodes = {};
+  for (int i = 1; i < rows.length; i++) {
+    List<String> texts = rows[i].children.map((Element element) => element.text.trim()).toList();
+    if (texts[9].contains("免考")) {
+      texts[5] = "合格";
+    }
+    scores.add(CourseScore(
+      courseCode: texts[2],
+      courseName: texts[3],
+      teacher: texts[4],
+      score: double.tryParse(levelToNumber(texts[5])) ?? 0,
+      rawScore: texts[5],
+      gradePoint: double.tryParse(texts[6]) ?? 0,
+      credit: double.tryParse(texts[7]) ?? 0,
+      courseCategory: texts[11],
+    ));
+    // 重修行带有 course_failed_reelect / course_pass_reelect 图标。
+    final String rowHtml = rows[i].innerHtml;
+    if (rowHtml.contains("course_failed_reelect") || rowHtml.contains("course_pass_reelect")) {
+      retakeCodes.add(texts[2]);
+    }
+  }
+  return {"courses": scores, "retakeCodes": retakeCodes};
 }
 
 Future<dynamic> getExams() async {
