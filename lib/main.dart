@@ -15,6 +15,12 @@ import 'config.dart';
 import 'data.dart';
 
 void main() async {
+  // Sentry DSN 由构建期 --dart-define=SENTRY_DSN 注入（build_release 脚本负责）。
+  // 缺失时（如未走发布脚本的构建）必须跳过 Sentry：SDK 在 dsn 为 null 且
+  // 提供了 appRunner 时会直接抛 ArgumentError('DSN is required.')，
+  // 导致 run() 永不执行、App 永远停在开屏页。
+  const String sentryDsn = String.fromEnvironment('SENTRY_DSN');
+
   Future<void> run() async {
     WidgetsFlutterBinding.ensureInitialized();
     Workmanager().initialize(callbackDispatcher);
@@ -32,9 +38,10 @@ void main() async {
     runApp(App());
   }
 
-  if (AppData.isReleaseMode)
+  if (AppData.isReleaseMode && sentryDsn.isNotEmpty) {
     runZoned(() {
       SentryFlutter.init((options) {
+        options.dsn = sentryDsn;
         options.tracesSampleRate = 1.0;
         // ignore: experimental_member_use
         options.profilesSampleRate = 1.0;
@@ -54,7 +61,13 @@ void main() async {
       parent.print(zone, line);
       Log.record(line);
     }));
-  else {
+  } else if (AppData.isReleaseMode) {
+    // 发布模式但未注入 DSN：跳过 Sentry，直接启动（保持 release 的 print 落盘行为）。
+    runZoned(run, zoneSpecification: new ZoneSpecification(print: (Zone self, ZoneDelegate parent, Zone zone, String line) {
+      parent.print(zone, line);
+      Log.record(line);
+    }));
+  } else {
     run();
   }
 }
