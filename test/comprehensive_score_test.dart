@@ -124,6 +124,29 @@ void main() {
     expect(result.majorScore, 88.22);
   });
 
+  test('查询范围：学年选"全部"= 秋+次年春，选春/秋只算对应学期', () {
+    final whole = resolveComprehensiveTerms("2026", "全部");
+    expect(whole.length, 2);
+    expect(whole[0].yearLabel, "2026");
+    expect(whole[0].term, "3");
+    expect(whole[0].label, "2026年秋");
+    expect(whole[1].yearLabel, "2027");
+    expect(whole[1].term, "1");
+    expect(whole[1].label, "2027年春");
+
+    final fallOnly = resolveComprehensiveTerms("2026", "秋");
+    expect(fallOnly.length, 1);
+    expect(fallOnly[0].yearLabel, "2026");
+    expect(fallOnly[0].term, "3");
+
+    final springOnly = resolveComprehensiveTerms("2026", "春");
+    expect(springOnly.length, 1);
+    expect(springOnly[0].yearLabel, "2027");
+    expect(springOnly[0].term, "1");
+
+    expect(resolveComprehensiveTerms("全部", "全部"), isEmpty);
+  });
+
   test('levelToNumber 等级换算：不及格折算 40 分而不是 0 分', () {
     expect(levelToNumber("不及格"), "40");
     expect(levelToNumber("不合格"), "40");

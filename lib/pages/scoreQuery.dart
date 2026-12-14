@@ -155,20 +155,21 @@ class _ScoreQueryPageState extends State<ScoreQueryPage> {
     comprehensiveSubText = "";
   }
 
-  /// 按当前选中的学年（秋 + 次年春）取数并计算综测专业学习分。
+  /// 按当前查询条件计算综测专业学习分。
   ///
-  /// 任何一学期查询失败或暂无成绩都不给出数字，提示数据不完整，
-  /// 避免把半学年的分数当作完整学年结果使用。
+  /// 学期选"全部"算整学年（秋+次年春），选"春"/"秋"只算对应学期。
+  /// 所需学期任一查询失败或暂无成绩都不给出数字，提示数据不完整，
+  /// 避免把不完整的结果当作完整分数使用。
   Future<void> loadComprehensiveScore() async {
     if (!mounted) return;
     final int requestId = ++comprehensiveRequestId;
 
-    final String yearLabel = AppData.queryYear;
-    final int? startYear = int.tryParse(yearLabel);
-    if (yearLabel == "全部" || startYear == null) {
+    final String queryYear = AppData.queryYear;
+    final List<ComprehensiveScoreTerm> terms = resolveComprehensiveTerms(queryYear, AppData.querySemester);
+    if (terms.isEmpty) {
       setState(() {
         comprehensiveState = "none";
-        comprehensiveText = "综测专业学习分：选择具体学年后可计算（范围为学年内必修+限选课程）";
+        comprehensiveText = "综测专业学习分：选择具体学年后可计算（范围为必修+限选课程）";
         comprehensiveDetail = "";
         comprehensiveValue = "";
         comprehensiveSubText = "";
@@ -184,65 +185,71 @@ class _ScoreQueryPageState extends State<ScoreQueryPage> {
       comprehensiveSubText = "";
     });
 
-    final List results = await Future.wait([
-      getComprehensiveScoreData(yearLabel: yearLabel, term: "3"),
-      getComprehensiveScoreData(yearLabel: (startYear + 1).toString(), term: "1"),
-    ]);
+    final List results = await Future.wait(terms
+        .map((term) => getComprehensiveScoreData(yearLabel: term.yearLabel, term: term.term))
+        .toList());
 
-    // 只采纳最新一次请求的结果；期间用户切换了学年则整体丢弃。
+    // 只采纳最新一次请求的结果；期间用户切换了学年/学期则整体丢弃。
     if (!mounted || requestId != comprehensiveRequestId) return;
-    if (AppData.queryYear != yearLabel) return;
+    if (AppData.queryYear != queryYear) return;
 
-    final String yearRange = "$yearLabel-${startYear + 1}";
-    final Map? fall = results[0] is Map ? results[0] : null;
-    final Map? spring = results[1] is Map ? results[1] : null;
+    final List<String> failed = [];
+    final List<String> missing = [];
+    final List<CourseScore> courses = [];
+    final Set<String> retakeCodes = {};
+    for (int i = 0; i < terms.length; i++) {
+      final Map? data = results[i] is Map ? results[i] : null;
+      if (data == null) {
+        failed.add(terms[i].label);
+        continue;
+      }
+      final List<CourseScore> termCourses = data["courses"] as List<CourseScore>;
+      if (termCourses.isEmpty) {
+        missing.add(terms[i].label);
+        continue;
+      }
+      courses.addAll(termCourses);
+      retakeCodes.addAll(data["retakeCodes"] as Set<String>);
+    }
 
-    if (fall == null || spring == null) {
-      final List<String> failed = [];
-      if (fall == null) failed.add("${yearLabel}年秋");
-      if (spring == null) failed.add("${startYear + 1}年春");
+    final String scope;
+    switch (AppData.querySemester) {
+      case "秋":
+        scope = "$queryYear年秋";
+        break;
+      case "春":
+        scope = "${(int.parse(queryYear) + 1)}年春";
+        break;
+      default:
+        scope = "$queryYear-${(int.parse(queryYear) + 1)}学年";
+        break;
+    }
+
+    if (failed.isNotEmpty || missing.isNotEmpty) {
+      final List<String> reasons = [];
+      if (failed.isNotEmpty) reasons.add("${failed.join("、")}查询失败");
+      if (missing.isNotEmpty) reasons.add("${missing.join("、")}暂无成绩");
       setState(() {
         comprehensiveState = "error";
-        comprehensiveText = "综测专业学习分：$yearRange学年数据不完整（${failed.join("、")}查询失败），请稍后重试";
-        comprehensiveDetail = _comprehensiveExplanation(yearRange);
+        comprehensiveText = "综测专业学习分：$scope数据不完整（${reasons.join("；")}），补齐后计算";
+        comprehensiveDetail = _comprehensiveExplanation(scope);
         comprehensiveValue = "";
         comprehensiveSubText = "";
       });
       return;
     }
 
-    final List<CourseScore> fallCourses = fall["courses"] as List<CourseScore>;
-    final List<CourseScore> springCourses = spring["courses"] as List<CourseScore>;
-
-    if (fallCourses.isEmpty || springCourses.isEmpty) {
-      final List<String> missing = [];
-      if (fallCourses.isEmpty) missing.add("${yearLabel}年秋");
-      if (springCourses.isEmpty) missing.add("${startYear + 1}年春");
-      setState(() {
-        comprehensiveState = "error";
-        comprehensiveText = "综测专业学习分：$yearRange学年数据不完整（${missing.join("、")}暂无成绩），补齐两学期后计算";
-        comprehensiveDetail = _comprehensiveExplanation(yearRange);
-        comprehensiveValue = "";
-        comprehensiveSubText = "";
-      });
-      return;
-    }
-
-    final Set<String> retakeCodes = {
-      ...(fall["retakeCodes"] as Set<String>),
-      ...(spring["retakeCodes"] as Set<String>),
-    };
     final ComprehensiveMajorResult result = computeComprehensiveMajorScore(
-      fallCourses: fallCourses,
-      springCourses: springCourses,
+      fallCourses: [],
+      springCourses: courses,
       retakeCodes: retakeCodes,
     );
 
     if (result.majorScore == null) {
       setState(() {
         comprehensiveState = "error";
-        comprehensiveText = "综测专业学习分：$yearRange学年没有计入专业学习的课程";
-        comprehensiveDetail = _comprehensiveDetail(result, yearRange);
+        comprehensiveText = "综测专业学习分：$scope没有计入专业学习的课程";
+        comprehensiveDetail = _comprehensiveDetail(result, scope);
         comprehensiveValue = "";
         comprehensiveSubText = "";
       });
@@ -253,26 +260,27 @@ class _ScoreQueryPageState extends State<ScoreQueryPage> {
       comprehensiveState = "result";
       comprehensiveText = "";
       comprehensiveValue = "综测专业学习分：${result.majorScore}";
-      comprehensiveSubText = "$yearRange学年 · 计入${result.countedCourseCount}门/${result.totalCredits}学分";
-      comprehensiveDetail = _comprehensiveDetail(result, yearRange);
+      comprehensiveSubText = "$scope · 计入${result.countedCourseCount}门/${result.totalCredits}学分";
+      comprehensiveDetail = _comprehensiveDetail(result, scope);
     });
   }
 
-  String _comprehensiveExplanation(String yearRange) {
+  String _comprehensiveExplanation(String scope) {
     return "综测专业学习分 = Σ(课程成绩 × 学分) ÷ Σ学分\n\n"
         "依据《桂林理工大学学生综合素质测评办法》（桂理工学〔2023〕4号）第十四、十七条，"
-        "范围为学年内必修课程（公共必修课/专业核心课/专业基础课/实践教学环节）和限选课程，"
+        "范围为必修课程（公共必修课/专业核心课/专业基础课/实践教学环节）和限选课程，"
         "不含辅修、慕课、重新学习课程与体育等素质类课程。\n\n"
-        "$yearRange学年存在缺失数据，暂不显示分数，以免把不完整的学年结果当作完整值使用。";
+        "学期选\"全部\"按整学年（秋+次年春）计算，选\"春\"/\"秋\"只算对应学期。\n\n"
+        "$scope存在缺失数据，暂不显示分数，以免把不完整的结果当作完整分数使用。";
   }
 
-  String _comprehensiveDetail(ComprehensiveMajorResult result, String yearRange) {
+  String _comprehensiveDetail(ComprehensiveMajorResult result, String scope) {
     final StringBuffer buffer = StringBuffer();
     buffer.writeln("综测专业学习分 = Σ(课程成绩 × 学分) ÷ Σ学分\n");
     buffer.writeln("依据《桂林理工大学学生综合素质测评办法》（桂理工学〔2023〕4号）第十四、十七条，"
-        "范围为学年内必修课程（公共必修课/专业核心课/专业基础课/实践教学环节）和限选课程，"
+        "范围为必修课程（公共必修课/专业核心课/专业基础课/实践教学环节）和限选课程，"
         "不含辅修、慕课、重新学习课程与体育等素质类课程。\n");
-    buffer.writeln("$yearRange学年：计入 ${result.countedCourseCount} 门，共 ${result.totalCredits} 学分");
+    buffer.writeln("$scope：计入 ${result.countedCourseCount} 门，共 ${result.totalCredits} 学分");
     for (final ComprehensiveCourseItem item in result.items) {
       if (!item.counted) continue;
       buffer.writeln("· ${item.course.courseName}  ${item.course.rawScore} × ${item.course.credit} 学分");

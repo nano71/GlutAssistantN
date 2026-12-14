@@ -71,6 +71,46 @@ class ComprehensiveMajorResult {
   });
 }
 
+/// 一次学年综测专业学习分查询要取的教务学期。
+class ComprehensiveScoreTerm {
+  /// 成绩查询页下拉的学年标签（四位数，如 "2026"，指该年秋学期所在日历年）。
+  final String yearLabel;
+
+  /// 学期内展示名，如 "2026年秋" / "2027年春"。
+  final String label;
+
+  /// 教务学期参数："3"=秋，"1"=春。
+  final String term;
+
+  const ComprehensiveScoreTerm({required this.yearLabel, required this.label, required this.term});
+}
+
+/// 按查询条件（学年 + 学期）确定需要取的学期列表。
+///
+/// - 学年为"全部"或无法解析时返回空列表（不计算）。
+/// - 学期为"全部"时取整学年：该年秋 + 次年春。
+/// - 学期为"秋"只取该年秋，为"春"只取次年春（与"学年 Y = Y 年秋 + Y+1 年春"的约定一致）。
+List<ComprehensiveScoreTerm> resolveComprehensiveTerms(String queryYear, String querySemester) {
+  final int? startYear = int.tryParse(queryYear);
+  if (queryYear == "全部" || startYear == null) return [];
+
+  final String fallYear = queryYear;
+  final String springYear = (startYear + 1).toString();
+  final ComprehensiveScoreTerm fall =
+      ComprehensiveScoreTerm(yearLabel: fallYear, label: "${fallYear}年秋", term: "3");
+  final ComprehensiveScoreTerm spring =
+      ComprehensiveScoreTerm(yearLabel: springYear, label: "${springYear}年春", term: "1");
+
+  switch (querySemester) {
+    case "秋":
+      return [fall];
+    case "春":
+      return [spring];
+    default:
+      return [fall, spring];
+  }
+}
+
 /// 判定一门课程是否计入综测专业学习分，并给出不计入时的原因。
 ///
 /// [retakeCodes] 为需要整门剔除的课程代码（如重新学习的课程）；
