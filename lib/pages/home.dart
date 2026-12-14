@@ -381,6 +381,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       case CampusNetAutoConnectResult.connected:
       case CampusNetAutoConnectResult.alreadyOnline:
         // 登录成功：再探测 + 查在线列表确认本机已上线。
+        final gatewayError = CampusNetAutoConnect.lastGatewayError;
         final status = await CampusNetLocalStatusChecker.check();
         if (!mounted) return;
         setState(() => _campusNetStatus = status);
@@ -388,6 +389,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           _showHint("本机已上线，校园网可用");
           // 直接进在线设备列表，可看到「本机」条目（也可切换账号）。
           await _openOverview();
+        } else if (gatewayError != null) {
+          // 网关认证没成功：明确告知原因（密码错误/被锁/网络等）。
+          _showHint("网关认证未通过：$gatewayError");
         } else {
           // 会话已建立但列表未确认（NAT/延迟）：直接进管理页查看在线设备。
           _showHint("已登录校园网，正在打开在线设备列表");

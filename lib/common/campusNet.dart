@@ -56,6 +56,13 @@ class CampusNetConfig {
   static Uri get onlineListUri => _uri('/api/ucenter/online/list');
   static Uri get onlineKickUri => _uri('/api/ucenter/online/kick');
   static Uri get authLogListUri => _uri('/api/ucenter/auth_log/list');
+
+  // ---- 网关认证（让本机真正进入在线设备列表的那一步） ----
+  /// 网关认证门户（RAAS）的登录接口。与 ucenter 自助门户的 local_login 是两套系统：
+  /// ucenter 登录只拿到账户 token（能看账户信息），网关认证才会为本机建立上网会话。
+  static Uri get gatewayConfUri => _uri('/api/public/index/conf');
+  static Uri get gatewayLoginUri => _uri('/api/public/auth/login');
+  static Uri get gatewayInfoUri => _uri('/api/public/auth/info');
 }
 
 /// 登录环境：决定表单是否需要验证码输入框、组织下拉框。
@@ -641,6 +648,148 @@ class CampusNetClient {
   }
 }
 
+// ---------- 网关认证门户（RAAS 认证系统）：真正的「上线」步骤 ----------
+
+/// 网关认证门户（rz.glutnn.cn 根路径的 RAAS 认证系统）客户端。
+///
+/// 与 [CampusNetClient]（ucenter 自助服务门户）是两套系统：
+/// - ucenter 的 local_login 只是「登录自助中心」，返回 token 用于看账户/在线设备列表；
+/// - **真正的上线（让本机进入在线设备列表、能上网）是网关认证**：
+///   GET /api/public/auth/login 提交 AES-128-ECB + ZeroPadding + hex 编码的账号密码，
+///   网关按请求来源 IP 为本机建立上网会话。
+///
+/// 网关 JS 的 pa_aes_encode（/assets/lib/crypto.js）与 ucenter 的 v2 加密不同：
+/// - 同一密钥 `Panabit@1024_key`；
+/// - 但模式是 ECB、无 IV、ZeroPadding，输出纯 hex（无 "v2:" 前缀）。
+class CampusNetGatewayCrypto {
+  static const String _key = 'Panabit@1024_key';
+  static const int _blockSize = 16;
+
+  /// pa_aes_encode：AES-128-ECB / ZeroPadding / 输出 hex。
+  static String encode(String plain) {
+    final padded = _zeroPadUtf8(plain);
+    if (padded.isEmpty) return '';
+    // padding: null 关闭包内置的 PKCS7，输入需已是 16 字节整数倍。
+    final encrypter = enc.Encrypter(enc.AES(enc.Key.fromUtf8(_key), mode: enc.AESMode.ecb, padding: null));
+    final encrypted = encrypter.encrypt(padded);
+    return _hexEncode(Uint8List.fromList(encrypted.bytes));
+  }
+
+  static String _zeroPadUtf8(String s) {
+    final byteLength = utf8.encode(s).length;
+    final mod = byteLength % _blockSize;
+    if (mod == 0) return s;
+    return s + '\u0000' * (_blockSize - mod);
+  }
+}
+
+/// 网关认证结果。
+class CampusNetGatewayLoginResult {
+  /// 网关返回的 code（0=成功；1=失败/密码错误；4=被锁定等）。
+  final int code;
+  final String message;
+  final String username;
+  final String ip;
+
+  const CampusNetGatewayLoginResult({
+    required this.code,
+    required this.message,
+    this.username = '',
+    this.ip = '',
+  });
+
+  bool get success => code == 0;
+}
+
+/// 网关当前会话状态（/api/public/auth/info，按请求来源 IP 判定）。
+class CampusNetGatewayStatus {
+  final bool online;
+  final String username;
+  final String ip;
+
+  const CampusNetGatewayStatus({required this.online, this.username = '', this.ip = ''});
+}
+
+class CampusNetGateway {
+  final http.Client _client;
+
+  /// [client] 仅用于测试注入（如 MockClient），生产代码无需传入。
+  CampusNetGateway({http.Client? client}) : _client = client ?? http.Client();
+
+  void dispose() => _client.close();
+
+  Map<String, dynamic> _decode(http.Response response) {
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      throw CampusNetException('网关返回了无法识别的数据!');
+    }
+    if (decoded is! Map) throw CampusNetException('网关返回了无法识别的数据!');
+    return Map<String, dynamic>.from(decoded);
+  }
+
+  /// 网关认证（上线）：GET /api/public/auth/login（与门户前端一致，参数走 query）。
+  Future<CampusNetGatewayLoginResult> login({
+    required String username,
+    required String password,
+    String code = '',
+    String ip = '',
+    String mac = '',
+    String domain = '',
+  }) async {
+    final uri = CampusNetConfig.gatewayLoginUri.replace(queryParameters: {
+      'username': CampusNetGatewayCrypto.encode(username),
+      'password': CampusNetGatewayCrypto.encode(password),
+      'code': code,
+      'ip': ip,
+      'mac': mac,
+      'domain': domain,
+    });
+    http.Response response;
+    try {
+      response = await _client.get(uri).timeout(Duration(seconds: CampusNetConfig.timeoutSeconds));
+    } on TimeoutException {
+      throw CampusNetException('校园网网关无响应!');
+    } on Exception {
+      throw CampusNetException('网络错误!');
+    }
+    if (response.statusCode != 200) {
+      throw CampusNetException('网关返回错误 (${response.statusCode})');
+    }
+    final map = _decode(response);
+    final data = _asMap(map['data']);
+    return CampusNetGatewayLoginResult(
+      code: _asInt(map['code']),
+      message: _asString(map['msg']),
+      username: _asString(data['username']),
+      ip: _asString(data['ip']),
+    );
+  }
+
+  /// 网关当前是否已为「本机」（请求源 IP）建立会话。
+  Future<CampusNetGatewayStatus> fetchStatus() async {
+    http.Response response;
+    try {
+      response = await _client.get(CampusNetConfig.gatewayInfoUri).timeout(Duration(seconds: CampusNetConfig.timeoutSeconds));
+    } on TimeoutException {
+      throw CampusNetException('校园网网关无响应!');
+    } on Exception {
+      throw CampusNetException('网络错误!');
+    }
+    if (response.statusCode != 200) {
+      throw CampusNetException('网关返回错误 (${response.statusCode})');
+    }
+    final map = _decode(response);
+    final data = _asMap(map['data']);
+    return CampusNetGatewayStatus(
+      online: data['online'] == true,
+      username: _asString(data['username']),
+      ip: _asString(data['ip']),
+    );
+  }
+}
+
 // ---------- 主动联网（A″）：连通性探测 + 自动登录 ----------
 
 /// 本机联网探测结果。
@@ -756,7 +905,12 @@ class CampusNetAutoConnect {
   static void resetForTest() {
     _cooldownUntil = null;
     _running = false;
+    _lastGatewayError = null;
   }
+
+  /// 最近一次网关认证的错误（null 表示成功或未尝试）。
+  static String? _lastGatewayError;
+  static String? get lastGatewayError => _lastGatewayError;
 
   static bool get isCoolingDown {
     final until = _cooldownUntil;
@@ -769,6 +923,26 @@ class CampusNetAutoConnect {
   /// 客户端工厂（测试可注入）。
   static CampusNetClient Function({String? token}) clientFactory =
       ({String? token}) => CampusNetClient(token: token);
+
+  /// 网关认证客户端工厂（测试可注入）。
+  static CampusNetGateway Function() gatewayFactory = () => CampusNetGateway();
+
+  /// 网关认证（真正的上线步骤）：用同一组账号密码调网关 auth/login。
+  /// 成功返回 null；失败返回错误信息。
+  static Future<String?> _gatewayLogin(String username, String password) async {
+    final gateway = gatewayFactory();
+    try {
+      final result = await gateway.login(username: username, password: password);
+      if (result.success) return null;
+      return result.message.isNotEmpty ? result.message : '网关认证失败';
+    } on CampusNetException catch (e) {
+      return e.message;
+    } catch (_) {
+      return '网关认证异常';
+    } finally {
+      gateway.dispose();
+    }
+  }
 
   /// [ignoreCooldown]：用户显式点击「上线本机」时传 true——主动动作不受
   /// 后台自动联网失败冷却的限制；后台静默调用保持 false。
@@ -826,6 +1000,10 @@ class CampusNetAutoConnect {
         );
         await CampusNetCredentials.writeToken(result.token);
         _cooldownUntil = null;
+        // 5) 网关认证（真正的上线步骤）：ucenter 登录只拿到 token，
+        //    需要再用同一组账号密码调网关 auth/login，网关才会给本机建立上网会话。
+        final gatewayError = await _gatewayLogin(credentials[0], credentials[1]);
+        _lastGatewayError = gatewayError;
         return CampusNetAutoConnectResult.connected;
       } on CampusNetException {
         _cooldownUntil = DateTime.now().add(_failureCooldown);

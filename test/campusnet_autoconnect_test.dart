@@ -28,6 +28,10 @@ void main() {
     CampusNetWifiBinder.resetForTest();
     // 单测环境不绑定真实网络（也未注册 MethodChannel）。
     CampusNetWifiBinder.bindOverride = () async => '测试环境不绑定';
+    // 网关认证默认 stub 成功（避免测试连真实网关）。
+    CampusNetAutoConnect.gatewayFactory = () => CampusNetGateway(
+          client: MockClient((req) async => jsonResponse({'code': 0, 'msg': '认证成功', 'data': {}})),
+        );
   });
 
   group('CampusNetProbe 判定', () {
