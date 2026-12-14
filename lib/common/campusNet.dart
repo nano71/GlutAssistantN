@@ -766,19 +766,22 @@ class CampusNetAutoConnect {
   /// [ignoreCooldown]：用户显式点击「上线本机」时传 true——主动动作不受
   /// 后台自动联网失败冷却的限制；后台静默调用保持 false。
   /// [knownProbe]：调用方已探测过则传入，避免重复探测（省一次最长 4s 的等待）。
+  /// [forceLogin]：用户显式「上线本机」时传 true——即使探测判定在线
+  /// （网关放行探测但本机不在在线列表）也照常走本机 local_login 建立会话。
   static Future<CampusNetAutoConnectResult> tryConnect({
     bool ignoreCooldown = false,
     CampusNetProbeResult? knownProbe,
+    bool forceLogin = false,
   }) async {
     if (_running) return CampusNetAutoConnectResult.inconclusive;
     _running = true;
     try {
-      // 1) 探测：在线直接结束（不发任何门户请求）。
+      // 1) 探测：在线直接结束（不发任何门户请求）；显式上线动作除外。
       final probeResult = knownProbe ?? await probe();
-      if (probeResult == CampusNetProbeResult.online) {
+      if (probeResult == CampusNetProbeResult.online && !forceLogin) {
         return CampusNetAutoConnectResult.alreadyOnline;
       }
-      if (probeResult == CampusNetProbeResult.unknown) {
+      if (probeResult == CampusNetProbeResult.unknown && !forceLogin) {
         return CampusNetAutoConnectResult.inconclusive;
       }
 

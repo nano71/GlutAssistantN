@@ -315,12 +315,11 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     }
   }
 
-  /// 快捷操作：已在线 → 打开概览；离线 → 打开登录页（自动重连）；未知 → 先刷新状态。
-  /// 卡片点击：按当前状态分流。
-  /// - 已上线 → 进概览（管理/切换账号）；
-  /// - 已连未上线 → **上线本机**（探测被劫持 → 需验证码跳手动页 → 否则本机登录上线）；
-  /// - 未连校园网 → 提示先连校园 WiFi；
-  /// - 未知 → 重查状态。
+  /// 快捷操作：已上线 → 打开概览；其余状态 → **上线本机**（探测 → 本机登录上线 → 确认）。
+  ///
+  /// 「上线本机」= 从本机发 local_login（门户网页登录即上线的同一机制）+ 在线列表确认。
+  /// 只要本机不在在线列表就让用户能触发认证：包括探测直通但不在列表
+  /// （网关放行探测但未建立会话/认证已过期）和网络状态未知的情况。
   Future<void> _onCampusNetTap() async {
     if (_campusNetConnecting) return;
     setState(() => _campusNetConnecting = true);
@@ -337,20 +336,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
             // 已上线：先进概览（管理/切换账号）。
             await _openOverview();
           } else {
-            // 探测直通但本机不在在线列表：多半是流量/其他网络。
-            _showHint("当前似乎不在校园网（本机未出现在在线设备）");
+            // 探测直通但本机不在在线列表（上网已是通的、会话没建立）：仍尝试上线本机。
+            await _bringLocalOnline(knownProbe: probeResult);
           }
           break;
         case CampusNetProbeResult.offline:
           // 被劫持到认证页：确定在校园网内、未认证 → 上线本机。
           setState(() => _campusNetStatus = CampusNetLocalStatus.campusUnverified);
-          await _bringLocalOnline();
+          await _bringLocalOnline(knownProbe: probeResult);
           break;
         case CampusNetProbeResult.unknown:
-          // 网络异常：可能不在校园网或正漂移，重查一次状态并提示。
-          await _loadCampusNetStatus();
-          if (!mounted) return;
-          _showHint("请先连接校园网 WiFi");
+          // 网络异常：可能不在校园网或正漂移 → 仍尝试上线（会走本机登录，失败有提示）。
+          await _bringLocalOnline(knownProbe: probeResult);
           break;
       }
     } finally {
@@ -359,13 +356,13 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   /// 主动上线本机：复用自动联网核心（探测→登录），用户显式动作不受失败冷却限制。
-  /// 已有 token 时先查后登（已在列表则不重复登录）由 tryConnect 的探测结果与登录返回共同保证；
-  /// 此处额外在登录后做一次「探测 + 在线列表」确认，给出"已上线"的可信反馈。
-  Future<void> _bringLocalOnline() async {
+  /// 已有 token 时先查后登（已在列表则不重复登录）。
+  /// 登录后做「探测 + 在线列表」确认，给出"已上线"的可信反馈。
+  Future<void> _bringLocalOnline({CampusNetProbeResult? knownProbe}) async {
     // 已有有效会话：先查本机是否已在在线列表。
     final token = await CampusNetCredentials.readToken();
     if (token.isNotEmpty) {
-      final status = await CampusNetLocalStatusChecker.check(knownProbe: CampusNetProbeResult.offline);
+      final status = await CampusNetLocalStatusChecker.check(knownProbe: knownProbe);
       if (!mounted) return;
       if (status == CampusNetLocalStatus.online) {
         setState(() => _campusNetStatus = CampusNetLocalStatus.online);
@@ -376,7 +373,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
     final result = await CampusNetAutoConnect.tryConnect(
       ignoreCooldown: true,
-      knownProbe: CampusNetProbeResult.offline,
+      knownProbe: knownProbe,
+      forceLogin: true,
     );
     if (!mounted) return;
     switch (result) {
@@ -388,9 +386,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         setState(() => _campusNetStatus = status);
         if (status == CampusNetLocalStatus.online) {
           _showHint("本机已上线，校园网可用");
+          // 直接进在线设备列表，可看到「本机」条目（也可切换账号）。
+          await _openOverview();
         } else {
-          // 会话已建立但列表未确认（NAT/延迟）：提示已登录，稍后可手动刷新。
-          _showHint("已登录校园网（在线列表暂未确认本机，稍后可进入管理页查看）");
+          // 会话已建立但列表未确认（NAT/延迟）：直接进管理页查看在线设备。
+          _showHint("已登录校园网，正在打开在线设备列表");
+          await _openOverview();
         }
         break;
       case CampusNetAutoConnectResult.needCaptcha:
@@ -494,14 +495,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         color = readTextColor2();
         icon = Remix.wifi_off_line;
         actionText = "上线本机";
-        showAction = false; // 不在校园网：动作灰置
+        showAction = true; // 允许尝试上线（非校园网时会由登录流程提示）
         break;
       case CampusNetLocalStatus.unknown:
         label = "网络状态未知";
         color = readTextColor2();
         icon = Remix.wifi_line;
         actionText = "上线本机";
-        showAction = false;
+        showAction = true;
         break;
     }
     final hasSaved = _campusNetAccount != null && _campusNetAccount!.isNotEmpty;
@@ -519,7 +520,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         subtitle = "请先连接校园网 WiFi，再点击上线";
         break;
       case CampusNetLocalStatus.unknown:
-        subtitle = "点按可重新检测网络状态";
+        subtitle = "点击重新检测并尝试上线本机";
         break;
     }
     return GestureDetector(

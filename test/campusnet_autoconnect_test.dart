@@ -188,6 +188,47 @@ void main() {
       expect(envCalls, 2);
       expect(loginCalls, 2);
     });
+
+    test('forceLogin=true：探测在线也照常走 local_login 建立会话', () async {
+      await CampusNetCredentials.save('u', 'p', true);
+      var loginCalled = false;
+      CampusNetAutoConnect.probe = () async => CampusNetProbeResult.online;
+      CampusNetAutoConnect.clientFactory = clientFor(MockClient((req) async {
+        if (req.url.path.endsWith('/load_login_env')) {
+          return jsonResponse({'code': 0, 'data': {'login_code': 0, 'login_nonce': 'n'}});
+        }
+        if (req.url.path.endsWith('/local_login')) {
+          loginCalled = true;
+          return jsonResponse({'code': 0, 'data': {'token': 'T-FORCE', 'username': 'u'}});
+        }
+        return jsonResponse({'code': 500, 'msg': 'unexpected'});
+      }));
+      final r = await CampusNetAutoConnect.tryConnect(forceLogin: true, knownProbe: CampusNetProbeResult.online);
+      expect(r, CampusNetAutoConnectResult.connected);
+      expect(loginCalled, isTrue);
+      expect(await CampusNetCredentials.readToken(), 'T-FORCE');
+    });
+
+    test('forceLogin=false（默认）：探测在线直接 alreadyOnline，不碰门户', () async {
+      await CampusNetCredentials.save('u', 'p', true);
+      CampusNetAutoConnect.clientFactory = clientFor(MockClient((req) async {
+        fail('探测在线且非显式上线时不应请求门户');
+      }));
+      final r = await CampusNetAutoConnect.tryConnect(knownProbe: CampusNetProbeResult.online);
+      expect(r, CampusNetAutoConnectResult.alreadyOnline);
+    });
+
+    test('forceLogin=true：探测未知也仍尝试登录', () async {
+      await CampusNetCredentials.save('u', 'p', true);
+      CampusNetAutoConnect.clientFactory = clientFor(MockClient((req) async {
+        if (req.url.path.endsWith('/load_login_env')) {
+          return jsonResponse({'code': 0, 'data': {'login_code': 0, 'login_nonce': 'n'}});
+        }
+        return jsonResponse({'code': 0, 'data': {'token': 'T-UNKNOWN', 'username': 'u'}});
+      }));
+      final r = await CampusNetAutoConnect.tryConnect(forceLogin: true, knownProbe: CampusNetProbeResult.unknown);
+      expect(r, CampusNetAutoConnectResult.connected);
+    });
   });
 
   group('自动联网开关持久化', () {
