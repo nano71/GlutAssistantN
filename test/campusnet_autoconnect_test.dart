@@ -25,6 +25,9 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     CampusNetAutoConnect.resetForTest();
+    CampusNetWifiBinder.resetForTest();
+    // 单测环境不绑定真实网络（也未注册 MethodChannel）。
+    CampusNetWifiBinder.bindOverride = () async => '测试环境不绑定';
   });
 
   group('CampusNetProbe 判定', () {
@@ -241,6 +244,80 @@ void main() {
       expect(await CampusNetCredentials.readAutoConnect(), isFalse);
       await CampusNetCredentials.writeAutoConnect(true);
       expect(await CampusNetCredentials.readAutoConnect(), isTrue);
+    });
+  });
+
+  group('WiFi 网络绑定（上线请求不走移动网络）', () {
+    test('tryConnect 期间绑定 WiFi，结束后解绑', () async {
+      var binds = 0;
+      var unbinds = 0;
+      CampusNetWifiBinder.resetForTest();
+      CampusNetWifiBinder.bindOverride = () async {
+        binds++;
+        return null;
+      };
+      CampusNetWifiBinder.unbindOverride = () async {
+        unbinds++;
+        return null;
+      };
+      await CampusNetCredentials.save('u', 'p', true);
+      CampusNetAutoConnect.probe = () async => CampusNetProbeResult.offline;
+      CampusNetAutoConnect.clientFactory = ({String? token}) => CampusNetClient(
+            token: token,
+            client: MockClient((req) async {
+              if (req.url.path.endsWith('/load_login_env')) {
+                return jsonResponse({'code': 0, 'data': {'login_code': 0, 'login_nonce': 'n'}});
+              }
+              return jsonResponse({'code': 0, 'data': {'token': 'T', 'username': 'u'}});
+            }),
+          );
+      final r = await CampusNetAutoConnect.tryConnect();
+      expect(r, CampusNetAutoConnectResult.connected);
+      expect(binds, 1);
+      expect(unbinds, 1);
+      // 结束后引用计数归零，后续可再次正常绑定。
+      binds = 0;
+      unbinds = 0;
+      await CampusNetAutoConnect.tryConnect(knownProbe: CampusNetProbeResult.online);
+      expect(binds, 1);
+      expect(unbinds, 1);
+    });
+
+    test('嵌套绑定引用计数：内层解绑不解除外层绑定', () async {
+      var binds = 0;
+      var unbinds = 0;
+      CampusNetWifiBinder.resetForTest();
+      CampusNetWifiBinder.bindOverride = () async {
+        binds++;
+        return null;
+      };
+      CampusNetWifiBinder.unbindOverride = () async {
+        unbinds++;
+        return null;
+      };
+      expect(await CampusNetWifiBinder.bindToWifi(), isNull);
+      expect(await CampusNetWifiBinder.bindToWifi(), isNull); // 内层
+      expect(binds, 1); // 只真正绑一次
+      await CampusNetWifiBinder.unbindWifi(); // 内层解绑
+      expect(unbinds, 0); // 外层还持有
+      await CampusNetWifiBinder.unbindWifi(); // 外层解绑
+      expect(unbinds, 1);
+      // 多余的解绑不出错、不重复调用平台层。
+      await CampusNetWifiBinder.unbindWifi();
+      expect(unbinds, 1);
+    });
+
+    test('绑定失败（不在 WiFi）时仍执行动作且不解绑', () async {
+      var unbinds = 0;
+      CampusNetWifiBinder.resetForTest();
+      CampusNetWifiBinder.bindOverride = () async => 'No WiFi network';
+      CampusNetWifiBinder.unbindOverride = () async {
+        unbinds++;
+        return null;
+      };
+      final r = await CampusNetWifiBinder.runOnWifi(() async => 42);
+      expect(r, 42);
+      expect(unbinds, 0);
     });
   });
 }

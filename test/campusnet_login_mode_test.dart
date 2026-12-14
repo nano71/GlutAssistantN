@@ -29,6 +29,7 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     CampusNetCredentials.resetForTest();
+    CampusNetWifiBinder.bindOverride = () async => '测试环境不绑定';
   });
 
   /// 一个"免验证码 + 登录必成功"的 mock，用于检测是否发生自动提交。

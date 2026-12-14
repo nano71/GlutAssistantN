@@ -32,6 +32,15 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+            // 校园网 WiFi 网络绑定（上线本机请求强制走 WiFi 网卡）
+            MethodChannel(it, "com.nano71.glutassistantn/campus_wifi").setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "bindToWifi" -> result.success(CampusNetWifiBinder.bindToWifi(this))
+                    "unbindWifi" -> result.success(CampusNetWifiBinder.unbindWifi(this))
+                    "getStatus" -> result.success(CampusNetWifiBinder.getStatus(this))
+                    else -> result.notImplemented()
+                }
+            }
         }
     }
 }

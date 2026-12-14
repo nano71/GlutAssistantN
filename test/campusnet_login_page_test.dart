@@ -34,6 +34,7 @@ void main() {
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
+    CampusNetWifiBinder.bindOverride = () async => '测试环境不绑定';
   });
 
   testWidgets('环境加载失败 → 显示重试卡片而非空白页', (tester) async {

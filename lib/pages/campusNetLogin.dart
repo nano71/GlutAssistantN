@@ -102,11 +102,15 @@ class _CampusNetLoginPageState extends State<CampusNetLoginPage> {
     });
     final epoch = _accountEpoch;
     try {
-      final results = await Future.wait([
-        _client.loadLoginEnv(),
-        CampusNetCredentials.accounts(),
-        CampusNetCredentials.currentAccount(),
-      ]);
+      // 登录环境与验证码一律走 WiFi 网卡（未认证 WiFi 上系统会切到移动网络）。
+      final results = await CampusNetWifiBinder.runOnWifi(() async {
+        // 保持原有并发语义：loadLoginEnv 与本地存储读取并行，仅在网络请求期间持有绑定。
+        return await Future.wait([
+          _client.loadLoginEnv(),
+          CampusNetCredentials.accounts(),
+          CampusNetCredentials.currentAccount(),
+        ]);
+      });
       if (!mounted) return;
       final env = results[0] as CampusNetLoginEnv;
       final accounts = results[1] as List<CampusNetAccount>;
@@ -268,13 +272,14 @@ class _CampusNetLoginPageState extends State<CampusNetLoginPage> {
     // 页面已知当前环境免验证码，直接走登录部分；失败整轮丢弃 nonce。
     final client = _newClient();
     try {
-      final result = await client.login(
-        username: username,
-        password: password,
-        loginCode: '',
-        orgId: _orgId,
-        loginNonce: env.loginNonce,
-      );
+      // 登录请求必须走 WiFi 网卡，网关才会为本机建立会话（上线本机）。
+      final result = await CampusNetWifiBinder.runOnWifi(() => client.login(
+            username: username,
+            password: password,
+            loginCode: '',
+            orgId: _orgId,
+            loginNonce: env.loginNonce,
+          ));
       // 用户已切换账号：丢弃本次自动登录结果，不写 token、不跳转。
       if (epoch != _accountEpoch) return;
       await CampusNetCredentials.writeToken(result.token);
@@ -421,13 +426,14 @@ class _CampusNetLoginPageState extends State<CampusNetLoginPage> {
     final epoch = _accountEpoch;
 
     try {
-      final result = await _client.login(
-        username: username,
-        password: password,
-        loginCode: captchaController.text.trim(),
-        orgId: _orgId,
-        loginNonce: env.loginNonce,
-      );
+      // 登录请求必须走 WiFi 网卡，网关才会为本机建立会话（上线本机）。
+      final result = await CampusNetWifiBinder.runOnWifi(() => _client.login(
+            username: username,
+            password: password,
+            loginCode: captchaController.text.trim(),
+            orgId: _orgId,
+            loginNonce: env.loginNonce,
+          ));
       // 提交期间用户切换了账号：丢弃本次结果。
       if (epoch != _accountEpoch) return;
       // remember=false 时仍保留账号记录（只是不存密码）。

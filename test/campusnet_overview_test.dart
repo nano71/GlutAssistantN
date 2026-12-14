@@ -35,6 +35,7 @@ void main() {
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
+    CampusNetWifiBinder.bindOverride = () async => '测试环境不绑定';
   });
 
   testWidgets('顶栏渲染「切换账号」入口', (tester) async {

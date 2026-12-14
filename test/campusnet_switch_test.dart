@@ -22,6 +22,7 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     CampusNetCredentials.resetForTest();
+    CampusNetWifiBinder.bindOverride = () async => '测试环境不绑定';
   });
 
   Widget host(CampusNetClient Function({String? token}) factory, CampusNetAccount account) {

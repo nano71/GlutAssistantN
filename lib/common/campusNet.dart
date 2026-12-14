@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:encrypt/encrypt.dart' as enc;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException, MissingPluginException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -663,6 +664,9 @@ class CampusNetProbe {
   /// [client] 仅供测试注入。
   static Future<CampusNetProbeResult> probe({http.Client? client}) async {
     final c = client ?? http.Client();
+    // 探测也走 WiFi 网卡：未认证 WiFi 上系统会把流量切到移动网络，
+    // 用默认路由探测会得到"在线"（4G 确实通）而误判为已连校园网。
+    final bindError = client == null ? await CampusNetWifiBinder.bindToWifi() : null;
     try {
       final response = await c
           .get(CampusNetConfig.probeUri)
@@ -690,6 +694,9 @@ class CampusNetProbe {
     } catch (_) {
       return CampusNetProbeResult.unknown;
     } finally {
+      if (bindError == null && client == null) {
+        await CampusNetWifiBinder.unbindWifi();
+      }
       if (client == null) c.close();
     }
   }
@@ -775,6 +782,10 @@ class CampusNetAutoConnect {
   }) async {
     if (_running) return CampusNetAutoConnectResult.inconclusive;
     _running = true;
+    // 整个上线流程（含探测与 local_login）绑定到 WiFi 网卡：
+    // 未认证 WiFi 上系统会把流量切到移动网络，那样 local_login 不从本机校园网链路发出，
+    // 网关不会为本机建立会话（在线设备列表里看不到本机）。
+    final bindError = await CampusNetWifiBinder.bindToWifi();
     try {
       // 1) 探测：在线直接结束（不发任何门户请求）；显式上线动作除外。
       final probeResult = knownProbe ?? await probe();
@@ -828,6 +839,9 @@ class CampusNetAutoConnect {
     } catch (_) {
       return CampusNetAutoConnectResult.inconclusive;
     } finally {
+      if (bindError == null) {
+        await CampusNetWifiBinder.unbindWifi();
+      }
       _running = false;
     }
   }
@@ -877,6 +891,8 @@ class CampusNetLocalStatusChecker {
 
   /// 判定本机当前状态。探测结果可从调用方传入，避免重复探测。
   static Future<CampusNetLocalStatus> check({CampusNetProbeResult? knownProbe}) async {
+    // 状态判定整体走 WiFi 网卡（与上线流程一致，避免移动网络干扰判断）。
+    final bindError = await CampusNetWifiBinder.bindToWifi();
     try {
       final probeResult = knownProbe ?? await probe();
       if (probeResult == CampusNetProbeResult.offline) {
@@ -905,6 +921,95 @@ class CampusNetLocalStatusChecker {
       }
     } catch (_) {
       return CampusNetLocalStatus.unknown;
+    } finally {
+      if (bindError == null) {
+        await CampusNetWifiBinder.unbindWifi();
+      }
+    }
+  }
+}
+
+// ---------- WiFi 网络绑定（让上线请求走 WiFi 而不是被系统切到移动网络） ----------
+
+/// 校园网 WiFi 网络绑定。
+///
+/// 背景：手机连接校园 WiFi 但未认证时，Android 会把应用的流量默认切到
+/// 移动网络（因为该 WiFi "无法访问互联网"）。此时 local_login 从 4G/5G 发出，
+/// 网关收不到来自本机校园网链路的认证请求，不会为该设备建立会话——
+/// 表现就是登录拿到了 token、账户信息能看，但「在线设备」列表里没有本机。
+/// 通过 Android ConnectivityManager.bindProcessToNetwork 把进程绑定到 WiFi 的
+/// Network，进程内所有 HTTP 请求（含 Dart HttpClient）都会走 WiFi 网卡。
+class CampusNetWifiBinder {
+  static const MethodChannel _channel = MethodChannel("com.nano71.glutassistantn/campus_wifi");
+
+  /// 测试可注入：返回 null 表示绑定成功，非 null 为错误消息。
+  static Future<String?> Function()? bindOverride;
+  static Future<String?> Function()? unbindOverride;
+
+  /// 嵌套绑定计数：内层调用（如 tryConnect 内又调 probe）只增减计数，
+  /// 只有最外层真正绑定/解绑，避免内层解绑把外层的 WiFi 绑定提前解除。
+  static int _bindDepth = 0;
+
+  /// 把进程网络绑定到 WiFi 网卡。返回 null 表示成功，否则为错误描述。
+  /// 可嵌套调用（引用计数）。
+  static Future<String?> bindToWifi() async {
+    if (_bindDepth > 0) {
+      _bindDepth++;
+      return null;
+    }
+    if (bindOverride != null) {
+      final error = await bindOverride!();
+      if (error == null) _bindDepth = 1;
+      return error;
+    }
+    try {
+      final result = await _channel.invokeMethod('bindToWifi');
+      final error = result as String?;
+      if (error == null) _bindDepth = 1;
+      return error;
+    } on PlatformException catch (e) {
+      return e.message ?? 'bindToWifi 失败';
+    } on MissingPluginException {
+      return '当前平台不支持网络绑定';
+    }
+  }
+
+  /// 解除绑定，恢复系统默认路由（与 [bindToWifi] 成对调用，引用计数）。
+  static Future<String?> unbindWifi() async {
+    if (_bindDepth > 1) {
+      _bindDepth--;
+      return null;
+    }
+    if (_bindDepth == 0) return null;
+    _bindDepth = 0;
+    if (unbindOverride != null) return unbindOverride!();
+    try {
+      final result = await _channel.invokeMethod('unbindWifi');
+      return result as String?;
+    } on PlatformException catch (e) {
+      return e.message ?? 'unbindWifi 失败';
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// 仅供测试：重置嵌套计数。
+  static void resetForTest() {
+    _bindDepth = 0;
+    bindOverride = null;
+    unbindOverride = null;
+  }
+
+  /// 使用回调在一个「绑定到 WiFi」的会话内执行异步操作；执行完自动解绑。
+  /// 若绑定失败（不在 WiFi 下），仍直接执行回调（走系统默认网络）。
+  static Future<T> runOnWifi<T>(Future<T> Function() action) async {
+    final bindError = await bindToWifi();
+    try {
+      return await action();
+    } finally {
+      if (bindError == null) {
+        await unbindWifi();
+      }
     }
   }
 }

@@ -21,6 +21,9 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     CampusNetCredentials.resetForTest();
     CampusNetAutoConnect.resetForTest();
+    CampusNetWifiBinder.resetForTest();
+    // 单测环境不绑定真实网络（也未注册 MethodChannel）。
+    CampusNetWifiBinder.bindOverride = () async => '测试环境不绑定';
   });
 
   tearDown(() {
