@@ -56,6 +56,34 @@ void main() {
       gateway.dispose();
     });
 
+    test('空参数带等号序列化（mac=），否则网关报 MAC 格式不正确', () async {
+      Uri? captured;
+      final gateway = gatewayWith(MockClient((req) async {
+        captured = req.url;
+        return jsonResponse({'code': 0, 'msg': '认证成功', 'data': {}});
+      }));
+      await gateway.login(username: 'u', password: 'p');
+      final rawQuery = captured!.query;
+      // 回归：Dart 的 Uri.replace(queryParameters:) 会把空值序列化成裸 `mac`（无 =），
+      // 网关会把它当成「提供了 mac」并按格式校验 → 「MAC地址格式不正确」。
+      expect(rawQuery.contains('&mac=&'), isTrue);
+      expect(rawQuery.contains('&ip=&'), isTrue);
+      expect(rawQuery.contains('&code=&'), isTrue);
+      expect(rawQuery.contains('&domain='), isTrue);
+      gateway.dispose();
+    });
+
+    test('显式传入 mac 原样送出（可用于指定设备 MAC）', () async {
+      Uri? captured;
+      final gateway = gatewayWith(MockClient((req) async {
+        captured = req.url;
+        return jsonResponse({'code': 0, 'msg': '认证成功', 'data': {}});
+      }));
+      await gateway.login(username: 'u', password: 'p', mac: '8a:03:03:19:35:ed');
+      expect(captured!.queryParameters['mac'], '8a:03:03:19:35:ed');
+      gateway.dispose();
+    });
+
     test('非 200 抛出 CampusNetException', () async {
       final gateway = gatewayWith(MockClient((req) async => http.Response('err', 500)));
       await expectLater(gateway.login(username: 'u', password: 'p'), throwsA(isA<CampusNetException>()));

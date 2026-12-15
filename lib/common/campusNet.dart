@@ -730,6 +730,10 @@ class CampusNetGateway {
   }
 
   /// 网关认证（上线）：GET /api/public/auth/login（与门户前端一致，参数走 query）。
+  ///
+  /// 注意：不能用 Uri.replace(queryParameters:)，Dart 会把空值序列化成不带 `=` 的
+  /// 裸参数（`...&mac&...`），网关据此认为「提供了 mac」并校验其格式 → 报
+  /// 「MAC地址格式不正确」。门户前端发的是 `mac=`（空值），网关视为未提供跳过。
   Future<CampusNetGatewayLoginResult> login({
     required String username,
     required String password,
@@ -738,14 +742,16 @@ class CampusNetGateway {
     String mac = '',
     String domain = '',
   }) async {
-    final uri = CampusNetConfig.gatewayLoginUri.replace(queryParameters: {
-      'username': CampusNetGatewayCrypto.encode(username),
-      'password': CampusNetGatewayCrypto.encode(password),
-      'code': code,
-      'ip': ip,
-      'mac': mac,
-      'domain': domain,
-    });
+    String part(String k, String v) => '$k=${Uri.encodeQueryComponent(v)}';
+    final query = [
+      part('username', CampusNetGatewayCrypto.encode(username)),
+      part('password', CampusNetGatewayCrypto.encode(password)),
+      part('code', code),
+      part('ip', ip),
+      part('mac', mac),
+      part('domain', domain),
+    ].join('&');
+    final uri = Uri.parse('${CampusNetConfig.gatewayLoginUri}?$query');
     http.Response response;
     try {
       response = await _client.get(uri).timeout(Duration(seconds: CampusNetConfig.timeoutSeconds));
