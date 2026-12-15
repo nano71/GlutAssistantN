@@ -116,6 +116,10 @@ class _LayoutState extends State<Layout> with RouteAware {
   late StreamSubscription<ErrorEvent> eventBusListener;
   bool subscribed = false;
 
+  /// 自上次 resumed 以来，是否真的进过后台（hidden/paused）。
+  /// 下拉状态栏只是窗口失焦，Activity 仍 RESUMED，不会走到 hidden/paused。
+  bool _enteredBackground = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -147,31 +151,36 @@ class _LayoutState extends State<Layout> with RouteAware {
   }
 
   Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
+    print(state);
     switch (state) {
       case AppLifecycleState.resumed:
-        print("AppLifecycleState.resumed");
+        final bool onlyFocusLoss = !_enteredBackground;
+        _enteredBackground = false;
         isResumed = true;
+        if (onlyFocusLoss) {
+          // 只是下拉状态栏 / 系统弹窗导致的失焦，不刷新
+          print("仅失焦后恢复（疑似状态栏），跳过刷新");
+          return;
+        }
         await reinitialize(refreshState: true);
         await updateAppwidget();
         _autoConnectCampusNet();
         break;
-      case AppLifecycleState.detached:
-        print("AppLifecycleState.detached");
-        // TODO: Handle this case.
+
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      // 真正进入后台（Home、切应用、锁屏、熄屏）
+        _enteredBackground = true;
         break;
+
       case AppLifecycleState.inactive:
         if (!isResumed || Log.sharing) return;
         isResumed = false;
-        print("AppLifecycleState.inactive");
         Log.writeToFile();
-        // TODO: Handle this case.
         break;
-      case AppLifecycleState.paused:
-      // TODO: Handle this case.
-        print("AppLifecycleState.paused");
-        break;
-      case AppLifecycleState.hidden:
-      // TODO: Handle this case.
+
+      case AppLifecycleState.detached:
+        isResumed = false;
         break;
     }
   }
