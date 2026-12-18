@@ -346,7 +346,7 @@ String levelToNumber(String value) {
       .replaceAll("不及格", "40")
       .replaceAll("不合格", "40")
       .replaceAll("及格", "65")
-      .replaceAll("合格", "65")
+      .replaceAll("合格", "65");
 }
 
 int weekTextToNumber(String text) {
